@@ -1,0 +1,2 @@
+"NSAccessibilityUsageDescription" = "Taskline uses Accessibility to list your open windows and to focus, minimize and close them individually.";
+"NSAppleEventsUsageDescription" = "Taskline asks Finder to empty the Trash when you choose Empty Trash.";
