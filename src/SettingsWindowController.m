@@ -4,6 +4,7 @@
 #import "WindowManager.h"
 #import "Localization.h"
 #import "SettingsKit.h"
+#import "AppLanguage.h"
 
 @interface SettingsWindowController () <NSWindowDelegate>
 @end
@@ -80,6 +81,7 @@
 
         [SettingsKit sectionTitle:L(@"General") symbol:@"gearshape.fill" color:[NSColor systemGrayColor]],
         [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Language") subtitle:nil control:[AppLanguage popUpButton]],
             [SettingsKit rowWithTitle:L(@"Launch at login") subtitle:nil control:_launchAtLogin],
             [SettingsKit rowWithTitle:L(@"Check for updates automatically") subtitle:nil control:_checkUpdates],
             [SettingsKit rowWithTitle:[NSString stringWithFormat:L(@"Version %@"), version] subtitle:nil control:checkNow],

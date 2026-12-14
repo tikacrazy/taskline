@@ -6,6 +6,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- Language setting: pick any of the 7 languages in Settings, or keep following the macOS language. Taskline restarts to apply it.
+
 ## [1.1.1] - 2026-12-14
 
 ### Changed

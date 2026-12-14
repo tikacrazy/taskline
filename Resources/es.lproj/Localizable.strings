@@ -115,3 +115,7 @@
 "Open the Start menu" = "Abrir el menú Inicio";
 "Show the desktop" = "Mostrar el escritorio";
 "Show or hide the taskbar" = "Mostrar u ocultar la barra de tareas";
+"Language" = "Idioma";
+"System Default" = "Predeterminado del sistema";
+"Restart %@ to use the new language?" = "¿Reiniciar %@ para usar el nuevo idioma?";
+"Restart Now" = "Reiniciar ahora";

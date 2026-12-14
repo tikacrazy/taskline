@@ -115,3 +115,7 @@
 "Open the Start menu" = "Mở menu Start";
 "Show the desktop" = "Hiện màn hình nền";
 "Show or hide the taskbar" = "Ẩn hoặc hiện taskbar";
+"Language" = "Ngôn ngữ";
+"System Default" = "Theo hệ thống";
+"Restart %@ to use the new language?" = "Khởi động lại %@ để dùng ngôn ngữ mới?";
+"Restart Now" = "Khởi động lại ngay";

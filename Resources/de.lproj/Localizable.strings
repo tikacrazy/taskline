@@ -115,3 +115,7 @@
 "Open the Start menu" = "Startmenü öffnen";
 "Show the desktop" = "Schreibtisch anzeigen";
 "Show or hide the taskbar" = "Taskleiste ein- oder ausblenden";
+"Language" = "Sprache";
+"System Default" = "Systemstandard";
+"Restart %@ to use the new language?" = "%@ neu starten, um die neue Sprache zu verwenden?";
+"Restart Now" = "Jetzt neu starten";

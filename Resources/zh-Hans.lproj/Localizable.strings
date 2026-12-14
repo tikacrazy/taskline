@@ -115,3 +115,7 @@
 "Open the Start menu" = "打开开始菜单";
 "Show the desktop" = "显示桌面";
 "Show or hide the taskbar" = "显示或隐藏任务栏";
+"Language" = "语言";
+"System Default" = "系统默认";
+"Restart %@ to use the new language?" = "要重新启动 %@ 以使用新语言吗？";
+"Restart Now" = "立即重新启动";

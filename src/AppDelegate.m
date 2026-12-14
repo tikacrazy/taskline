@@ -1,4 +1,5 @@
 #import "AppDelegate.h"
+#import "AppLanguage.h"
 #import "Localization.h"
 #import "TaskbarPanel.h"
 #import "WindowManager.h"
@@ -106,7 +107,8 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
-    if (_isPoweringOff || !TasklinePrefs.restoreDockOnQuit) return;
+    // Skip when the Mac is shutting down or Taskline restarts itself (for a new language).
+    if (_isPoweringOff || AppLanguage.isRelaunching || !TasklinePrefs.restoreDockOnQuit) return;
     BOOL autohide = [WindowManager isDockAutohideEnabled];
     BOOL blocked = [WindowManager isDockHoverDisabled];
     if (!blocked) return; // nothing of Taskline's to undo

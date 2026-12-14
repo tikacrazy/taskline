@@ -115,3 +115,7 @@
 "Open the Start menu" = "スタートメニューを開く";
 "Show the desktop" = "デスクトップを表示";
 "Show or hide the taskbar" = "タスクバーを表示／非表示";
+"Language" = "言語";
+"System Default" = "システムのデフォルト";
+"Restart %@ to use the new language?" = "新しい言語を使うために %@ を再起動しますか？";
+"Restart Now" = "今すぐ再起動";

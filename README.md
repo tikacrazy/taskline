@@ -44,7 +44,7 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views. It reac
 - **Dock integration**: optionally auto-hide the macOS Dock and keep it from popping up on hover. The Dock goes back to normal when you quit Taskline.
 - **Settings window**, launch at login and a menu bar icon.
 - **Update check**: once a day Taskline tells you when a new version is on GitHub.
-- **7 languages**: English, Vietnamese, Spanish, French, German, Japanese and Simplified Chinese. The UI follows your macOS language.
+- **7 languages**: English, Vietnamese, Spanish, French, German, Japanese and Simplified Chinese. The UI follows your macOS language, or pick one in Settings.
 
 ## 📋 Requirements
 
