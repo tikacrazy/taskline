@@ -123,9 +123,9 @@ Issues and pull requests are welcome. To add a language, copy `Resources/vi.lpro
 
 Taskline was designed and tested by me, with an AI assistant (Claude) writing much of the code.
 
-## ☕ Support
+## ⭐ Support
 
-Taskline is free. If it saves you time, consider [supporting my work](https://github.com/tikacrazy) ❤️, or just give the repo a ⭐.
+Taskline is free. If it saves you time, give the repo a ⭐, report bugs or share it with a friend. It really helps.
 
 ## 📄 License
 
