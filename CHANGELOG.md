@@ -6,6 +6,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-14
+
 ### Changed
 - Redesigned Settings window in the style of macOS System Settings: grouped cards, switches and keycap-style shortcuts.
 
@@ -57,6 +59,7 @@ First public release.
 - The Dock auto-hide settings are applied only on first launch instead of on every launch.
 - Logs moved from `/tmp` to `~/Library/Logs/Taskline.log`.
 
-[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/tikacrazy/taskline/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/tikacrazy/taskline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tikacrazy/taskline/releases/tag/v1.0.0
