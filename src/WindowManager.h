@@ -26,6 +26,9 @@ extern NSString * const WindowManagerDidUpdateWindowsNotification;
 + (BOOL)isDockHoverDisabled;
 + (void)setDockHoverDisabled:(BOOL)disabled;
 
+/// Sets both Dock options with a single Dock restart.
++ (void)setDockAutohide:(BOOL)autohide hoverBlocked:(BOOL)blocked;
+
 + (BOOL)isLaunchAtStartupEnabled;
 + (void)setLaunchAtStartupEnabled:(BOOL)enabled;
 + (void)migrateLaunchAtStartup;

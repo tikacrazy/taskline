@@ -1,6 +1,8 @@
 #import "WindowManager.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import "AXEventObserver.h"
+#import "TasklinePrefs.h"
 
 NSString * const WindowManagerDidUpdateWindowsNotification = @"WindowManagerDidUpdateWindowsNotification";
 
@@ -9,7 +11,14 @@ NSString * const WindowManagerDidUpdateWindowsNotification = @"WindowManagerDidU
 static const float kAXScanTimeout = 0.5f;
 
 @interface WindowManager () {
-    NSTimer *_pollTimer;
+    NSTimer *_signatureTimer;
+    NSTimer *_safetyTimer;
+    NSTimer *_debounceTimer;
+    NSUInteger _lastWindowListSignature;
+    AXEventObserver *_axObservers;
+    NSUInteger _scanCount;
+    double _scanMs;
+    NSUInteger _eventCount;
     NSCache<NSString *, NSImage *> *_iconCache;
     NSMutableSet<NSString *> *_hiddenBundleIds;
     NSMutableArray<NSString *> *_pinnedBundleIds;
@@ -119,6 +128,13 @@ static const float kAXScanTimeout = 0.5f;
     } else {
         CFPreferencesSetValue(CFSTR("autohide-delay"), NULL, CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     }
+    CFPreferencesSynchronize(CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    system("killall Dock 2>/dev/null");
+}
+
++ (void)setDockAutohide:(BOOL)autohide hoverBlocked:(BOOL)blocked {
+    CFPreferencesSetValue(CFSTR("autohide"), autohide ? kCFBooleanTrue : kCFBooleanFalse, CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFPreferencesSetValue(CFSTR("autohide-delay"), blocked ? (CFNumberRef)@(1000.0) : NULL, CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     CFPreferencesSynchronize(CFSTR("com.apple.dock"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     system("killall Dock 2>/dev/null");
 }
@@ -235,33 +251,130 @@ static const float kAXScanTimeout = 0.5f;
     return [_pinnedBundleIds copy];
 }
 
+// Window tracking is event driven:
+//  - NSWorkspace notifications (apps launched, quit, activated, hidden),
+//  - an AXObserver per app (windows created, focus and title changes, moves) on a background thread,
+//  - a cheap CoreGraphics check of the on-screen window list once a second (closed/minimized windows, z-order),
+//  - a full rescan every few seconds as a safety net (also refreshes Dock badges).
+// The old build rescanned every window over Accessibility 2.5 times a second.
+static const NSTimeInterval kSignatureCheckInterval = 1.0;
+static const NSTimeInterval kSafetyRescanInterval = 5.0;
+
 - (void)startMonitoring {
-    if (_pollTimer) return;
+    if (_signatureTimer) return;
 
     NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
-    [nc addObserver:self selector:@selector(onWorkspaceChange:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
-    [nc addObserver:self selector:@selector(onWorkspaceChange:) name:NSWorkspaceDidLaunchApplicationNotification object:nil];
-    [nc addObserver:self selector:@selector(onWorkspaceChange:) name:NSWorkspaceDidTerminateApplicationNotification object:nil];
-    [nc addObserver:self selector:@selector(onWorkspaceChange:) name:NSWorkspaceDidHideApplicationNotification object:nil];
-    [nc addObserver:self selector:@selector(onWorkspaceChange:) name:NSWorkspaceDidUnhideApplicationNotification object:nil];
+    for (NSNotificationName name in @[NSWorkspaceDidActivateApplicationNotification,
+                                      NSWorkspaceDidHideApplicationNotification,
+                                      NSWorkspaceDidUnhideApplicationNotification,
+                                      NSWorkspaceActiveSpaceDidChangeNotification]) {
+        [nc addObserver:self selector:@selector(onWorkspaceChange:) name:name object:nil];
+    }
+    [nc addObserver:self selector:@selector(onAppLaunched:) name:NSWorkspaceDidLaunchApplicationNotification object:nil];
+    [nc addObserver:self selector:@selector(onAppTerminated:) name:NSWorkspaceDidTerminateApplicationNotification object:nil];
+
+    _axObservers = [AXEventObserver new];
+    __weak typeof(self) weakSelf = self;
+    _axObservers.onEvent = ^(BOOL geometryOnly) {
+        WindowManager *s = weakSelf;
+        if (s) s->_eventCount++;
+        [weakSelf scheduleUpdateAfterDelay:(geometryOnly ? 0.30 : 0.06) trailing:geometryOnly];
+    };
+    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+        if (app.activationPolicy == NSApplicationActivationPolicyRegular) {
+            [_axObservers observePid:app.processIdentifier];
+        }
+    }
 
     [self updateWindows];
 
-    _pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.4 repeats:YES block:^(NSTimer * _Nonnull timer) {
-        [self updateWindows];
+    _signatureTimer = [NSTimer scheduledTimerWithTimeInterval:kSignatureCheckInterval repeats:YES block:^(NSTimer * _Nonnull timer) {
+        [weakSelf checkWindowListSignature];
     }];
+    _signatureTimer.tolerance = 0.3;
+    _safetyTimer = [NSTimer scheduledTimerWithTimeInterval:kSafetyRescanInterval repeats:YES block:^(NSTimer * _Nonnull timer) {
+        [weakSelf updateWindows];
+    }];
+    _safetyTimer.tolerance = 1.0;
+
+    // Optional: `defaults write io.github.tikacrazy.taskline TasklineLogScanStats -bool YES`
+    // logs how many scans ran each minute (useful when reporting high CPU use).
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"TasklineLogScanStats"]) {
+        [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES block:^(NSTimer *t) {
+            WindowManager *s = weakSelf;
+            if (!s) return;
+            NSLog(@"[WindowManager] Last minute: %lu scans, %.0f ms scanning, %lu AX events",
+                  (unsigned long)s->_scanCount, s->_scanMs, (unsigned long)s->_eventCount);
+            s->_scanCount = 0; s->_scanMs = 0; s->_eventCount = 0;
+        }];
+    }
 }
 
 - (void)stopMonitoring {
     [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
-    if (_pollTimer) {
-        [_pollTimer invalidate];
-        _pollTimer = nil;
-    }
+    [_signatureTimer invalidate];
+    _signatureTimer = nil;
+    [_safetyTimer invalidate];
+    _safetyTimer = nil;
+    [_axObservers stopAll];
+    _axObservers = nil;
 }
 
 - (void)onWorkspaceChange:(NSNotification *)note {
     [self updateWindows];
+}
+
+- (void)onAppLaunched:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    if (app.activationPolicy == NSApplicationActivationPolicyRegular) {
+        [_axObservers observePid:app.processIdentifier];
+    }
+    [self updateWindows];
+    // Apps often open their first window a moment after launching.
+    [self scheduleUpdateAfterDelay:1.0 trailing:YES];
+}
+
+- (void)onAppTerminated:(NSNotification *)note {
+    NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+    [_axObservers stopObservingPid:app.processIdentifier];
+    [self updateWindows];
+}
+
+// Coalesces bursts of events into one scan. Leading mode fires at the first deadline;
+// trailing mode keeps pushing the deadline back while events keep coming (e.g. dragging a window).
+- (void)scheduleUpdateAfterDelay:(NSTimeInterval)delay trailing:(BOOL)trailing {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self scheduleUpdateAfterDelay:delay trailing:trailing]; });
+        return;
+    }
+    NSDate *fireDate = [NSDate dateWithTimeIntervalSinceNow:delay];
+    if (_debounceTimer.valid) {
+        if (trailing || [fireDate compare:_debounceTimer.fireDate] == NSOrderedAscending) {
+            _debounceTimer.fireDate = fireDate;
+        }
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    _debounceTimer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer * _Nonnull timer) {
+        [weakSelf updateWindows];
+    }];
+}
+
+// A cheap fingerprint of the on-screen window list (ids in front-to-back order). Closing,
+// minimizing or reordering windows changes it without any Accessibility round trips.
+- (void)checkWindowListSignature {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    if (!list) return;
+    NSUInteger hash = 0;
+    for (NSDictionary *dict in (__bridge NSArray *)list) {
+        if ([dict[(id)kCGWindowLayer] intValue] != 0) continue;
+        hash = hash * 31 + [dict[(id)kCGWindowNumber] unsignedIntegerValue];
+    }
+    CFRelease(list);
+    if (hash != _lastWindowListSignature) {
+        _lastWindowListSignature = hash;
+        [self updateWindows];
+    }
 }
 
 - (NSImage *)iconForApp:(NSRunningApplication *)app {
@@ -338,7 +451,7 @@ static const float kAXScanTimeout = 0.5f;
     // Top and bottom of the display in AX coordinates (y=0 at the top of the primary display)
     CGFloat screenTop = primaryH - (scrFrame.origin.y + scrFrame.size.height);
     CGFloat screenBottom = screenTop + scrFrame.size.height;
-    CGFloat taskbarTop = screenBottom - 48.0; // top edge of the taskbar (48px)
+    CGFloat taskbarTop = screenBottom - [TasklinePrefs reservedBottomHeight]; // top edge of the taskbar (0 when it auto-hides)
 
     CGFloat windowBottom = pos.y + size.height;
 
@@ -458,6 +571,7 @@ static const float kAXScanTimeout = 0.5f;
     NSArray<NSRunningApplication *> *apps = [[NSWorkspace sharedWorkspace] runningApplications];
     pid_t frontPid = [[NSWorkspace sharedWorkspace] frontmostApplication].processIdentifier;
 
+    _scanCount++;
     dispatch_async(_scanQueue, ^{
         CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
         NSMutableArray<WindowModel *> *allVisible = [NSMutableArray array];
@@ -467,6 +581,7 @@ static const float kAXScanTimeout = 0.5f;
         double ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0;
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            self->_scanMs += ms;
             if (ms > 300.0) {
                 NSLog(@"[WindowManager] Slow window scan: %.0f ms", ms);
             }
@@ -768,9 +883,6 @@ static const float kAXScanTimeout = 0.5f;
     if (changed || hiddenChanged) {
         _currentWindows = allVisible;
         NSLog(@"[WindowManager] Scanned %lu visible windows, %lu hidden windows.", (unsigned long)allVisible.count, (unsigned long)allHidden.count);
-        for (WindowModel *w in allVisible) {
-            NSLog(@"   -> [Screen %ld] %@: %@", (long)w.screenIndex, w.appName, w.windowTitle);
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [[NSNotificationCenter defaultCenter] postNotificationName:WindowManagerDidUpdateWindowsNotification object:self];
             if ([self.delegate respondsToSelector:@selector(windowManagerDidUpdateWindows:)]) {

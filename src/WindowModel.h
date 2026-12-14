@@ -16,6 +16,9 @@
 @property (nonatomic, assign) NSInteger screenIndex;
 @property (nonatomic, strong) NSRunningApplication *app;
 @property (nonatomic, assign) BOOL isPinnedPlaceholder;
+/// Set on a button that stands for several windows of one app ("group windows by app").
+@property (nonatomic, copy) NSArray<WindowModel *> *groupedWindows;
+@property (nonatomic, readonly) NSUInteger windowCount;
 
 - (instancetype)initWithPID:(pid_t)pid
                 appBundleId:(NSString *)appBundleId
@@ -27,6 +30,11 @@
                   isFocused:(BOOL)isFocused
                 screenIndex:(NSInteger)screenIndex
                         app:(NSRunningApplication *)app;
+
+/// One model standing for all of an app's windows. Focus and actions go to the frontmost one.
++ (instancetype)groupModelForWindows:(NSArray<WindowModel *> *)windows;
+/// A stable id for an app's group button, so the button keeps its place as focus moves.
++ (CGWindowID)groupIdForBundleId:(NSString *)bundleId;
 
 - (BOOL)isEqualToWindowModel:(WindowModel *)other;
 

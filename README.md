@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-4F46E5?style=flat-square" alt="version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.1.0-4F46E5?style=flat-square" alt="version 1.1.0" />
   <img src="https://img.shields.io/badge/macOS-12%2B-111827?style=flat-square&logo=apple" alt="macOS 12+" />
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-0EA5E9?style=flat-square" alt="universal binary" />
   <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT license" />
@@ -22,7 +22,7 @@
 
 The macOS Dock groups every window of an app behind one icon. If you came from Windows, or just juggle many browser and editor windows, that gets in the way. Taskline adds a taskbar along the bottom of each display where **every window gets its own button**, so switching is one click.
 
-It is written in plain Objective-C and Cocoa: no Electron, no web views, no network access. It uses only a few MB of memory.
+It is written in plain Objective-C and Cocoa: no Electron, no web views. It reacts to macOS window events instead of polling, so it stays at well under 1% CPU when idle.
 
 ## ✨ Features
 
@@ -30,16 +30,20 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views, no netw
 - **One-click switching**: click a button to bring that exact window to the front, even if it was minimized.
 - **Live previews**: hover over a button to see a thumbnail of the window, with a button to close it.
 - **Pin apps**: pin your favorite apps to the taskbar and drag buttons to reorder them. The order is remembered.
-- **Start menu**: quick access to Applications, Downloads, System Settings, Trash, plus Lock, Sleep, Restart and Shut Down.
+- **Start menu with search**: type to find any app, or pick from a grid of favorites you can customize (right-click to add, remove or reorder). Power menu with Lock, Sleep, Restart and Shut Down, which ask before acting.
+- **Group by app** *(optional)*: one button per app instead of per window; click to cycle through its windows.
+- **Auto-hide** *(optional)*: the taskbar slides away and comes back when the pointer touches the bottom edge.
+- **Keyboard shortcuts**: ⌃⌥1…9 to switch windows, ⌃⌥S for Start, ⌃⌥D for the desktop, ⌃⌥T to hide the taskbar.
 - **System tray**: hide apps you don't need to see (for example Docker Desktop) in a tray flyout.
 - **Overflow menu**: when the taskbar is full, extra windows move to a "More Windows" flyout.
 - **Trash**: drop files on the Trash button to delete them; right-click to empty the Trash.
 - **Show Desktop**: the thin button at the far right hides all windows, and a second click brings them back.
 - **Multiple displays**: each display gets its own taskbar showing only the windows on that display.
 - **Two button styles**: large icons only, or icons with short titles.
-- **Dock integration**: optionally auto-hide the macOS Dock and keep it from popping up on hover.
-- **Launch at login**, plus a menu bar icon for settings.
-- **English and Vietnamese**: the UI follows your macOS language.
+- **Dock integration**: optionally auto-hide the macOS Dock and keep it from popping up on hover. The Dock goes back to normal when you quit Taskline.
+- **Settings window**, launch at login and a menu bar icon.
+- **Update check**: once a day Taskline tells you when a new version is on GitHub.
+- **7 languages**: English, Vietnamese, Spanish, French, German, Japanese and Simplified Chinese. The UI follows your macOS language.
 
 ## 📋 Requirements
 
@@ -82,17 +86,31 @@ Other commands:
 
 - **Left-click** a window button to bring that window to the front.
 - **Right-click** a window button to switch, minimize, close, pin or unpin, hide to tray, or quit the app.
-- **Right-click the Start button** (or use the menu bar icon) for taskbar settings.
+- **Click Start** to open the Start menu and type to search; **right-click Start** (or the empty taskbar) for taskbar settings.
 - **Drag** buttons to reorder them.
+- Open **Taskline Settings** from the menu bar icon, the Start menu or the taskbar's right-click menu.
+
+### ⌨️ Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌃⌥1 … ⌃⌥9 | Switch to taskbar button 1 to 9 (on the display under the pointer) |
+| ⌃⌥S | Open or close the Start menu |
+| ⌃⌥D | Show the desktop |
+| ⌃⌥T | Show or hide the taskbar |
+
+In the Start menu, use the arrow keys and Return to open an item, and Escape to clear the search or close the menu. Shortcuts can be turned off in Settings.
 
 ### About the Dock
 
-On first launch Taskline turns on Dock auto-hide and keeps the Dock from appearing on hover, so it doesn't cover the taskbar. You can change both at any time in the menu bar icon menu or under **Start → Taskbar Settings**. Taskline only does this once; after that it leaves your choice alone.
+On first launch Taskline turns on Dock auto-hide and keeps the Dock from appearing on hover, so it doesn't cover the taskbar. You can change both at any time in **Settings**. Taskline only does this once; after that it leaves your choice alone.
+
+When you quit Taskline, the Dock goes back to how it was before Taskline changed it, and it is hidden again the next time Taskline starts. You can turn this off in Settings. (It is skipped when the Mac is shutting down, so the Dock doesn't flash on screen.)
 
 ## 🗑 Uninstall
 
 1. Choose **Quit Taskline** from the menu bar icon, then delete `/Applications/Taskline.app`.
-2. To get the Dock back to normal, run:
+2. Quitting Taskline puts the Dock back to normal. If you turned that off, run:
    ```bash
    defaults delete com.apple.dock autohide-delay; defaults write com.apple.dock autohide -bool false; killall Dock
    ```
@@ -100,24 +118,32 @@ On first launch Taskline turns on Dock auto-hide and keeps the Dock from appeari
 
 ## 🔒 Privacy
 
-Taskline runs entirely on your Mac. It makes no network connections and collects no data. The Accessibility permission is used only to read and control your windows; Finder automation is used only when you choose **Empty Trash**. Logs are written to `~/Library/Logs/Taskline.log`.
+Taskline runs entirely on your Mac and collects no data. Its only network request is the update check: once a day it asks `api.github.com` for the latest Taskline release, without sending anything about you or your Mac. You can turn it off in Settings. The Accessibility permission is used only to read and control your windows; Finder automation is used only when you choose **Empty Trash**. Logs are written to `~/Library/Logs/Taskline.log`.
 
 ## 🛠 Project structure
 
 ```
 src/                  Objective-C sources
-  AppDelegate.m       App lifecycle and menu bar menu
+  AppDelegate.m       App lifecycle, menu bar menu, keyboard shortcuts
   WindowManager.m     Window scanning (Accessibility), pinning, Dock and login settings
-  TaskbarPanel.m      The taskbar, Start menu, tray, overflow, previews, Trash
-  TaskbarButton.m     A single window button
-Resources/            App icon and localizations (en, vi)
-scripts/              Icon generation scripts
+  AXEventObserver.m   Listens for window events so the taskbar updates without polling
+  TaskbarPanel.m      One taskbar: layout, buttons, context menu, auto-hide
+  TaskbarButton.m     A single window (or app group) button
+  TaskbarControls.m   Start, tray, overflow, Trash and Show Desktop buttons
+  StartMenuPanel.m    The Start menu and app search
+  SettingsWindowController.m  The Settings window
+  TasklinePrefs.m     Settings storage
+  UpdateChecker.m     Daily check for a new GitHub release
+Resources/            App icon and localizations
+scripts/              Icon generation and release scripts
 build.sh, Makefile    Build without Xcode
 ```
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. To add a language, copy `Resources/vi.lproj` to `Resources/<code>.lproj`, translate the strings and add the code to `CFBundleLocalizations` in `Info.plist`.
+Issues and pull requests are welcome. The non-English translations other than Vietnamese were machine-assisted, so corrections from native speakers are very welcome. To add a language, copy `Resources/vi.lproj` to `Resources/<code>.lproj`, translate the strings and add the code to `CFBundleLocalizations` in `Info.plist`.
+
+To release a new version, add a section to `CHANGELOG.md` and run `scripts/release.sh 1.2.0`, then push the commit and tag. GitHub Actions builds the app and publishes the release.
 
 ## 🧠 How it was built
 

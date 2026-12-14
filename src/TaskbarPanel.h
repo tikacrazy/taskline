@@ -2,7 +2,6 @@
 #import "WindowManager.h"
 #import "TaskbarButton.h"
 
-extern NSString * const TaskbarButtonStyleDidChangeNotification;
 
 @interface TaskbarPanel : NSPanel
 
@@ -14,5 +13,9 @@ extern NSString * const TaskbarButtonStyleDidChangeNotification;
 - (void)showTaskbar;
 - (void)hideTaskbar;
 - (void)rebuildButtons;
+- (void)toggleStartMenu;
+/// Keyboard shortcut ⌃⌥1–9: acts like clicking the button at that position.
+- (void)activateButtonAtIndex:(NSUInteger)index;
+- (void)showTaskbarContextMenuWithEvent:(NSEvent *)event fromView:(NSView *)view;
 
 @end

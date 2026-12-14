@@ -1,0 +1,2 @@
+"NSAccessibilityUsageDescription" = "Taskline utilise l’accessibilité pour lister vos fenêtres ouvertes et les activer, les placer dans le Dock ou les fermer une par une.";
+"NSAppleEventsUsageDescription" = "Taskline demande au Finder de vider la corbeille quand vous choisissez Vider la corbeille.";

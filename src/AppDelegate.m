@@ -2,6 +2,16 @@
 #import "Localization.h"
 #import "TaskbarPanel.h"
 #import "WindowManager.h"
+#import "TasklinePrefs.h"
+#import "HotkeyManager.h"
+#import "UpdateChecker.h"
+#import "SettingsWindowController.h"
+#import <Carbon/Carbon.h>
+
+// Remember the Dock as it was before Taskline changed it, and whether Taskline put it back on quit.
+static NSString * const kOriginalDockAutohideKey = @"TasklineOriginalDockAutohide";
+static NSString * const kDockRestoredOnQuitKey = @"TasklineDockRestoredOnQuit";
+static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRestore";
 
 @interface AppDelegate () <NSMenuDelegate> {
     NSStatusItem *_statusItem;
@@ -9,6 +19,8 @@
     NSMenu *_menu;
     NSMutableArray<TaskbarPanel *> *_taskbarPanels;
     BOOL _isTaskbarVisible;
+    UpdateChecker *_updateChecker;
+    BOOL _isPoweringOff;
 }
 @end
 
@@ -33,7 +45,9 @@
     // pointer hits the bottom edge, so it doesn't sit on top of the taskbar.
     // After that, respect whatever the user chooses in the menu.
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [self reapplyDockAfterRestoreIfNeeded];
     if (![defaults boolForKey:@"TasklineDidApplyInitialDockSettings"]) {
+        [defaults setBool:[WindowManager isDockAutohideEnabled] forKey:kOriginalDockAutohideKey];
         if (![WindowManager isDockAutohideEnabled]) {
             [WindowManager setDockAutohideEnabled:YES];
         }
@@ -63,12 +77,99 @@
         [[WindowManager sharedManager] startMonitoring];
     });
 
+    [self registerHotkeys];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(prefsChanged:)
+                                                 name:TasklinePrefsDidChangeNotification object:nil];
+    // Don't touch the Dock while the Mac is logging out, restarting or shutting down.
+    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(willPowerOff:)
+                                                               name:NSWorkspaceWillPowerOffNotification object:nil];
+
+    _updateChecker = [[UpdateChecker alloc] initWithRepository:@"tikacrazy/taskline" defaultsPrefix:@"Taskline"];
+    __weak typeof(self) weakSelf = self;
+    [SettingsWindowController sharedController].onCheckForUpdates = ^{ [weakSelf checkForUpdates:nil]; };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AppDelegate *s = weakSelf;
+        if (s && TasklinePrefs.checkForUpdatesAutomatically) [s->_updateChecker checkInBackgroundIfDue];
+    });
+
     // Check Accessibility permission
     if (![WindowManager isAccessibilityTrusted]) {
         [WindowManager requestAccessibilityPermissions];
         [self startPermissionPolling];
     }
 }
+
+#pragma mark - Dock restore
+
+- (void)willPowerOff:(NSNotification *)note {
+    _isPoweringOff = YES;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    if (_isPoweringOff || !TasklinePrefs.restoreDockOnQuit) return;
+    BOOL autohide = [WindowManager isDockAutohideEnabled];
+    BOOL blocked = [WindowManager isDockHoverDisabled];
+    if (!blocked) return; // nothing of Taskline's to undo
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setObject:@{@"autohide": @(autohide), @"blocked": @(blocked)} forKey:kDockStateBeforeRestoreKey];
+    [d setBool:YES forKey:kDockRestoredOnQuitKey];
+    [d synchronize];
+    [WindowManager setDockAutohide:[d boolForKey:kOriginalDockAutohideKey] hoverBlocked:NO];
+    NSLog(@"[Taskline] Restored the Dock on quit.");
+}
+
+- (void)reapplyDockAfterRestoreIfNeeded {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    if (![d boolForKey:kDockRestoredOnQuitKey]) return;
+    NSDictionary *state = [d dictionaryForKey:kDockStateBeforeRestoreKey];
+    [d removeObjectForKey:kDockRestoredOnQuitKey];
+    [d removeObjectForKey:kDockStateBeforeRestoreKey];
+    if (state) {
+        [WindowManager setDockAutohide:[state[@"autohide"] boolValue] hoverBlocked:[state[@"blocked"] boolValue]];
+    }
+}
+
+#pragma mark - Keyboard shortcuts
+
+- (void)prefsChanged:(NSNotification *)note {
+    [self registerHotkeys];
+}
+
+- (TaskbarPanel *)panelUnderPointer {
+    NSPoint p = [NSEvent mouseLocation];
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    for (TaskbarPanel *panel in _taskbarPanels) {
+        if (panel.screenIndex < (NSInteger)screens.count && NSPointInRect(p, screens[panel.screenIndex].frame)) return panel;
+    }
+    return _taskbarPanels.firstObject;
+}
+
+- (void)registerHotkeys {
+    HotkeyManager *hk = [HotkeyManager shared];
+    [hk unregisterAll];
+    if (!TasklinePrefs.keyboardShortcutsEnabled) return;
+
+    NSEventModifierFlags mods = NSEventModifierFlagControl | NSEventModifierFlagOption;
+    const UInt32 digitKeys[] = { kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+                                 kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9 };
+    __weak typeof(self) weakSelf = self;
+    NSMutableArray<NSString *> *failed = [NSMutableArray array];
+    for (NSUInteger i = 0; i < 9; i++) {
+        if (![hk registerKeyCode:digitKeys[i] modifiers:mods handler:^{ [[weakSelf panelUnderPointer] activateButtonAtIndex:i]; }]) {
+            [failed addObject:[HotkeyManager displayStringForKeyCode:digitKeys[i] modifiers:mods]];
+        }
+    }
+    if (![hk registerKeyCode:kVK_ANSI_S modifiers:mods handler:^{ [[weakSelf panelUnderPointer] toggleStartMenu]; }]) [failed addObject:@"⌃⌥S"];
+    if (![hk registerKeyCode:kVK_ANSI_D modifiers:mods handler:^{ [[WindowManager sharedManager] toggleShowDesktop]; }]) [failed addObject:@"⌃⌥D"];
+    if (![hk registerKeyCode:kVK_ANSI_T modifiers:mods handler:^{ [weakSelf toggleTaskbars:nil]; }]) [failed addObject:@"⌃⌥T"];
+    if (failed.count > 0) {
+        NSLog(@"[Taskline] These shortcuts are used by another app: %@", [failed componentsJoinedByString:@" "]);
+    } else {
+        NSLog(@"[Taskline] Keyboard shortcuts registered.");
+    }
+}
+
+#pragma mark - Displays
 
 - (void)screenParametersChanged:(NSNotification *)note {
     [self setupTaskbars];
@@ -244,6 +345,18 @@ static inline void StyleAppMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isB
     StyleAppMenuItem(permItem, kFont, NO);
     [_menu addItem:permItem];
 
+    NSMenuItem *settingsItem = [[NSMenuItem alloc] initWithTitle:L(@"Taskline Settings…") action:@selector(showSettings:) keyEquivalent:@","];
+    settingsItem.target = self;
+    settingsItem.image = MakeAppMenuBadgeIcon(@"gearshape.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.45 green:0.50 blue:0.58 alpha:0.90], [NSColor whiteColor]);
+    StyleAppMenuItem(settingsItem, kFont, NO);
+    [_menu addItem:settingsItem];
+
+    NSMenuItem *updatesItem = [[NSMenuItem alloc] initWithTitle:L(@"Check for Updates…") action:@selector(checkForUpdates:) keyEquivalent:@""];
+    updatesItem.target = self;
+    updatesItem.image = MakeAppMenuBadgeIcon(@"arrow.down.circle.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.25 green:0.75 blue:0.45 alpha:0.90], [NSColor whiteColor]);
+    StyleAppMenuItem(updatesItem, kFont, NO);
+    [_menu addItem:updatesItem];
+
     NSMenuItem *aboutItem = [[NSMenuItem alloc] initWithTitle:L(@"About Taskline") action:@selector(showAbout:) keyEquivalent:@""];
     aboutItem.target = self;
     aboutItem.image = MakeAppMenuBadgeIcon(@"info", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.45 green:0.50 blue:0.60 alpha:0.90], [NSColor whiteColor]);
@@ -315,6 +428,14 @@ static inline void StyleAppMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isB
     NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
     [[NSWorkspace sharedWorkspace] openURL:url];
     [self startPermissionPolling];
+}
+
+- (void)showSettings:(id)sender {
+    [[SettingsWindowController sharedController] showWindow:nil];
+}
+
+- (void)checkForUpdates:(id)sender {
+    [_updateChecker checkNow];
 }
 
 - (void)showAbout:(id)sender {

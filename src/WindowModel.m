@@ -41,6 +41,49 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef, CGWindowID*);
     return self;
 }
 
++ (CGWindowID)groupIdForBundleId:(NSString *)bundleId {
+    return (CGWindowID)((abs((int)[bundleId hash]) & 0x3FFFFFFF) | 0x40000000);
+}
+
++ (instancetype)groupModelForWindows:(NSArray<WindowModel *> *)windows {
+    WindowModel *rep = nil;
+    for (WindowModel *w in windows) {
+        if (w.isFocused) { rep = w; break; }
+    }
+    if (!rep) {
+        for (WindowModel *w in windows) {
+            if (!w.isMinimized) { rep = w; break; }
+        }
+    }
+    if (!rep) rep = windows.firstObject;
+
+    BOOL allMinimized = YES;
+    NSString *badge = nil;
+    for (WindowModel *w in windows) {
+        if (!w.isMinimized) allMinimized = NO;
+        if (!badge && w.badgeValue.length > 0) badge = w.badgeValue;
+    }
+
+    WindowModel *g = [[WindowModel alloc] initWithPID:rep.pid
+                                          appBundleId:rep.appBundleId
+                                              appName:rep.appName
+                                              appIcon:rep.appIcon
+                                          windowTitle:rep.windowTitle
+                                            windowRef:rep.windowRef
+                                          isMinimized:allMinimized
+                                            isFocused:rep.isFocused
+                                          screenIndex:rep.screenIndex
+                                                  app:rep.app];
+    g.windowId = [self groupIdForBundleId:rep.appBundleId ?: rep.appName ?: @""];
+    g.badgeValue = badge;
+    g.groupedWindows = windows;
+    return g;
+}
+
+- (NSUInteger)windowCount {
+    return _groupedWindows.count > 0 ? _groupedWindows.count : 1;
+}
+
 - (void)dealloc {
     if (_windowRef) {
         CFRelease(_windowRef);
@@ -60,6 +103,7 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef, CGWindowID*);
     if (_screenIndex != other.screenIndex) return NO;
     if (_badgeValue != other.badgeValue && ![_badgeValue isEqualToString:other.badgeValue]) return NO;
     if (![_windowTitle isEqualToString:other.windowTitle]) return NO;
+    if (self.windowCount != other.windowCount) return NO;
     if (_windowRef && other.windowRef) {
         return CFEqual(_windowRef, other.windowRef);
     }

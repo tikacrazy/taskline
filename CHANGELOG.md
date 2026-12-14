@@ -6,6 +6,26 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- New Start menu: search all your apps as you type, a grid of favorite apps and folders, and a power menu. Right-click to add, remove or reorder items, open them or show them in Finder.
+- Settings window (from the menu bar icon, the Start menu or by right-clicking the taskbar).
+- Keyboard shortcuts: ⌃⌥1 … ⌃⌥9 to switch to a taskbar button, ⌃⌥S for the Start menu, ⌃⌥D to show the desktop, ⌃⌥T to show or hide the taskbar. They can be turned off in Settings.
+- Optional grouping of windows by app: one button per app, a click cycles through its windows, right-click lists them.
+- Optional auto-hide for the taskbar: it slides away and comes back when the pointer touches the bottom of the screen.
+- Restart and Shut Down now ask for confirmation first.
+- The Dock goes back to how it was when you quit Taskline (can be turned off in Settings), and is hidden again the next time Taskline starts.
+- Update check: Taskline asks GitHub once a day whether a new release is out and offers to open the download page. Can be turned off in Settings.
+- Spanish, French, German, Japanese and Simplified Chinese localizations (machine-assisted; corrections are welcome).
+
+### Changed
+- Windows are now tracked from macOS accessibility events instead of being scanned every 0.4 seconds. Idle CPU use dropped from about 2.4% to about 0.3% on the test Mac.
+- The taskbar code is split into smaller files, which makes it easier to work on.
+
+### Removed
+- Per-window debug lines in the log file.
+
 ## [1.0.0] - 2026-12-12
 
 First public release.
@@ -31,5 +51,6 @@ First public release.
 - The Dock auto-hide settings are applied only on first launch instead of on every launch.
 - Logs moved from `/tmp` to `~/Library/Logs/Taskline.log`.
 
-[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/tikacrazy/taskline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tikacrazy/taskline/releases/tag/v1.0.0

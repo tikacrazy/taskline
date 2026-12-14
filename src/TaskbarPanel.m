@@ -1,1426 +1,16 @@
 #import "TaskbarPanel.h"
+#import "TaskbarControls.h"
+#import "TaskbarPreviewPanel.h"
+#import "TaskbarTrayFlyout.h"
+#import "TaskbarOverflowFlyout.h"
+#import "TasklineUI.h"
+#import "TasklinePrefs.h"
+#import "StartMenuPanel.h"
+#import "PowerActions.h"
+#import "SettingsWindowController.h"
 #import "Localization.h"
-#import <ServiceManagement/ServiceManagement.h>
 #import <Carbon/Carbon.h>
 #import <dlfcn.h>
-
-typedef CGImageRef (*CGWindowListCreateImageFunc)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
-
-static inline CGImageRef CreateLiveWindowImage(CGWindowID wid) {
-    static CGWindowListCreateImageFunc sFunc = NULL;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        sFunc = (CGWindowListCreateImageFunc)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-    });
-    if (sFunc) {
-        return sFunc(CGRectNull, kCGWindowListOptionIncludingWindow, wid, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution);
-    }
-    return NULL;
-}
-
-NSString * const TaskbarButtonStyleDidChangeNotification = @"TaskbarButtonStyleDidChangeNotification";
-
-static const CGFloat kTaskbarHeight = 48.0;
-static const CGFloat kButtonSpacing = 4.0;
-
-static inline CGFloat ButtonWidthForStyle(TaskbarButtonStyle style) {
-    return (style == TaskbarButtonStyleIconOnly) ? 48.0 : 150.0;
-}
-
-@class TaskbarPanel;
-
-@interface TaskbarPanel (ContextMenu)
-- (void)showTaskbarContextMenuWithEvent:(NSEvent *)event fromView:(NSView *)view;
-@end
-
-@interface TaskbarEffectView : NSVisualEffectView
-@property (nonatomic, weak) TaskbarPanel *panel;
-@end
-
-@interface TaskbarContainerView : NSView
-@property (nonatomic, weak) TaskbarPanel *panel;
-@end
-
-// START BUTTON (TASKLINE LOGO MARK)
-@interface TaskbarStartButton : NSButton
-- (void)updateStartIcon;
-@end
-
-@implementation TaskbarStartButton {
-    NSTrackingArea *_trackingArea;
-    BOOL _isHovered;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.bordered = NO;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 7.0;
-        self.layer.backgroundColor = [NSColor clearColor].CGColor;
-        [self updateStartIcon];
-    }
-    return self;
-}
-
-- (void)updateStartIcon {
-    // Taskline logo mark: a rounded tile in the brand gradient with a window
-    // and the taskbar "line" in white (same motif as the app icon).
-    NSSize size = NSMakeSize(26, 26);
-    NSImage *img = [NSImage imageWithSize:size flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-        NSRect tile = NSInsetRect(dstRect, 1.0, 1.0);
-        NSBezierPath *tilePath = [NSBezierPath bezierPathWithRoundedRect:tile xRadius:6.0 yRadius:6.0];
-        NSGradient *gradient = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithCalibratedRed:0.36 green:0.42 blue:0.98 alpha:1.0]
-                                                             endingColor:[NSColor colorWithCalibratedRed:0.05 green:0.68 blue:0.93 alpha:1.0]];
-        [gradient drawInBezierPath:tilePath angle:-45.0];
-
-        CGFloat w = tile.size.width;
-        // Window
-        NSRect win = NSMakeRect(tile.origin.x + w * 0.22, tile.origin.y + w * 0.40, w * 0.56, w * 0.38);
-        [[NSColor colorWithWhite:1.0 alpha:0.95] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:win xRadius:1.6 yRadius:1.6] fill];
-        // Taskbar line
-        NSRect bar = NSMakeRect(tile.origin.x + w * 0.18, tile.origin.y + w * 0.18, w * 0.64, w * 0.10);
-        [[NSBezierPath bezierPathWithRoundedRect:bar xRadius:bar.size.height / 2 yRadius:bar.size.height / 2] fill];
-        return YES;
-    }];
-    self.image = img;
-    self.imagePosition = NSImageOnly;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_isHovered) {
-        [[NSColor colorWithWhite:1.0 alpha:0.12] setFill];
-        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:7.0 yRadius:7.0];
-        [path fill];
-    }
-    [super drawRect:dirtyRect];
-}
-@end
-
-// SYSTEM TRAY BUTTON (CHEVRON UP) WITH HOVER
-@interface TaskbarTrayButton : NSButton
-@end
-
-@implementation TaskbarTrayButton {
-    BOOL _isHovered;
-    NSTrackingArea *_trackingArea;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.bordered = NO;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 6.0;
-        self.layer.backgroundColor = [NSColor clearColor].CGColor;
-    }
-    return self;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_isHovered) {
-        [[NSColor colorWithWhite:1.0 alpha:0.12] setFill];
-        NSRect hoverRect = NSInsetRect(self.bounds, 2.0, 4.0);
-        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:hoverRect xRadius:6.0 yRadius:6.0];
-        [path fill];
-    }
-    [super drawRect:dirtyRect];
-}
-@end
-
-// OVERFLOW (...) BUTTON SHOWN WHEN THERE ARE TOO MANY WINDOWS
-@interface TaskbarOverflowButton : NSButton
-@property (nonatomic, assign) BOOL hasFocusedWindow;
-@end
-
-@implementation TaskbarOverflowButton {
-    BOOL _isHovered;
-    NSTrackingArea *_trackingArea;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.bordered = NO;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 6.0;
-        self.layer.backgroundColor = [NSColor clearColor].CGColor;
-    }
-    return self;
-}
-
-- (void)setHasFocusedWindow:(BOOL)hasFocusedWindow {
-    if (_hasFocusedWindow != hasFocusedWindow) {
-        _hasFocusedWindow = hasFocusedWindow;
-        [self setNeedsDisplay:YES];
-    }
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_isHovered || _hasFocusedWindow) {
-        NSColor *bg = _hasFocusedWindow ? [NSColor colorWithWhite:1.0 alpha:0.14] : [NSColor colorWithWhite:1.0 alpha:0.12];
-        [bg setFill];
-        NSRect hoverRect = NSInsetRect(self.bounds, 2.0, 4.0);
-        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:hoverRect xRadius:6.0 yRadius:6.0];
-        [path fill];
-    }
-    if (_hasFocusedWindow) {
-        CGFloat indW = 16.0;
-        CGFloat indX = (self.bounds.size.width - indW) / 2.0;
-        NSRect indRect = NSMakeRect(indX, 0.0, indW, 3.0);
-        [[NSColor colorWithCalibratedRed:0.25 green:0.75 blue:1.0 alpha:1.0] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:indRect xRadius:1.5 yRadius:1.5] fill];
-    }
-    [super drawRect:dirtyRect];
-}
-@end
-
-// TRASH BUTTON (SWITCHES BETWEEN EMPTY / FULL ICON)
-@interface TaskbarTrashButton : NSButton <NSDraggingDestination>
-- (void)updateTrashIcon;
-@end
-
-@implementation TaskbarTrashButton {
-    BOOL _isDragTarget;
-    BOOL _isHovered;
-    NSTrackingArea *_trackingArea;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.bordered = NO;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 7.0;
-        self.layer.backgroundColor = [NSColor clearColor].CGColor;
-        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
-        [self updateTrashIcon];
-    }
-    return self;
-}
-
-- (void)updateTrashIcon {
-    NSString *trashPath = [@"~/.Trash" stringByExpandingTildeInPath];
-    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:trashPath error:nil];
-    BOOL empty = YES;
-    for (NSString *item in items) {
-        if (![item isEqualToString:@".DS_Store"]) {
-            empty = NO;
-            break;
-        }
-    }
-
-    NSString *dockPath = empty ?
-        @"/System/Library/CoreServices/Dock.app/Contents/Resources/trashempty@2x.png" :
-        @"/System/Library/CoreServices/Dock.app/Contents/Resources/trashfull@2x.png";
-    NSImage *img = [[NSImage alloc] initWithContentsOfFile:dockPath];
-    if (!img) {
-        NSString *corePath = empty ?
-            @"/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns" :
-            @"/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/FullTrashIcon.icns";
-        img = [[NSImage alloc] initWithContentsOfFile:corePath];
-    }
-    if (img) {
-        [img setSize:NSMakeSize(38, 38)];
-        self.image = img;
-        self.imagePosition = NSImageOnly;
-    }
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    NSPasteboard *pboard = [sender draggingPasteboard];
-    if ([pboard canReadObjectForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]) {
-        _isDragTarget = YES;
-        [self updateVisualState];
-        return NSDragOperationMove;
-    }
-    return NSDragOperationNone;
-}
-
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
-    return _isDragTarget ? NSDragOperationMove : NSDragOperationNone;
-}
-
-- (void)draggingExited:(id<NSDraggingInfo>)sender {
-    _isDragTarget = NO;
-    [self updateVisualState];
-}
-
-- (BOOL)prepareForDrop:(id<NSDraggingInfo>)sender {
-    return YES;
-}
-
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
-    _isDragTarget = NO;
-    [self updateVisualState];
-
-    NSPasteboard *pboard = [sender draggingPasteboard];
-    NSArray<NSURL *> *fileURLs = [pboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-    if (fileURLs.count == 0) return NO;
-
-    BOOL anySuccess = NO;
-    for (NSURL *fileURL in fileURLs) {
-        NSError *err = nil;
-        NSURL *resultURL = nil;
-        if ([[NSFileManager defaultManager] trashItemAtURL:fileURL resultingItemURL:&resultURL error:&err]) {
-            anySuccess = YES;
-        } else {
-            NSLog(@"[Taskline Trash] Failed to move to Trash: %@ (%@)", fileURL.path, err.localizedDescription);
-        }
-    }
-
-    if (anySuccess) {
-        // Play the system move-to-Trash sound
-        NSString *soundPath = @"/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/dock/drag to trash.aif";
-        NSSound *sound = [[NSSound alloc] initWithContentsOfFile:soundPath byReference:YES];
-        if (sound) {
-            [sound play];
-        }
-        [self updateTrashIcon];
-        return YES;
-    }
-
-    return NO;
-}
-
-- (void)updateVisualState {
-    if (_isDragTarget) {
-        self.layer.backgroundColor = [NSColor colorWithCalibratedRed:1.0 green:0.25 blue:0.25 alpha:0.35].CGColor;
-        self.layer.borderWidth = 1.5;
-        self.layer.borderColor = [NSColor colorWithCalibratedRed:1.0 green:0.3 blue:0.3 alpha:0.9].CGColor;
-    } else {
-        self.layer.backgroundColor = [NSColor clearColor].CGColor;
-        self.layer.borderWidth = 0.0;
-        self.layer.borderColor = nil;
-    }
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_isHovered && !_isDragTarget) {
-        [[NSColor colorWithWhite:1.0 alpha:0.12] setFill];
-        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:7.0 yRadius:7.0];
-        [path fill];
-    }
-    [super drawRect:dirtyRect];
-}
-@end
-
-// ==========================================
-// 6. SHOW DESKTOP BUTTON (FAR RIGHT EDGE)
-// ==========================================
-@interface TaskbarShowDesktopButton : NSView {
-    NSTrackingArea *_trackingArea;
-    BOOL _isHovered;
-    BOOL _isPressed;
-}
-@property (nonatomic, weak) id target;
-@property (nonatomic, assign) SEL action;
-@end
-
-@implementation TaskbarShowDesktopButton
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.wantsLayer = YES;
-        self.toolTip = L(@"Show Desktop");
-    }
-    return self;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    _isPressed = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    _isPressed = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseUp:(NSEvent *)event {
-    if (_isPressed) {
-        _isPressed = NO;
-        [self setNeedsDisplay:YES];
-        NSPoint loc = [self convertPoint:event.locationInWindow fromView:nil];
-        if (NSPointInRect(loc, self.bounds)) {
-            if (self.target && self.action && [self.target respondsToSelector:self.action]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-                [self.target performSelector:self.action withObject:self];
-#pragma clang diagnostic pop
-            }
-        }
-    }
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
-    NSRect bounds = self.bounds;
-
-    // Subtle 1px vertical divider on the left
-    [[NSColor colorWithWhite:1.0 alpha:0.18] setFill];
-    NSRectFill(NSMakeRect(0, 2, 1, bounds.size.height - 4));
-
-    if (_isPressed) {
-        [[NSColor colorWithWhite:1.0 alpha:0.25] setFill];
-        NSRectFill(NSMakeRect(1, 0, bounds.size.width - 1, bounds.size.height));
-    } else if (_isHovered) {
-        [[NSColor colorWithWhite:1.0 alpha:0.14] setFill];
-        NSRectFill(NSMakeRect(1, 0, bounds.size.width - 1, bounds.size.height));
-    }
-}
-
-@end
-
-// ==========================================
-// 7. LIVE THUMBNAIL PREVIEW WINDOW AND PARTS
-// ==========================================
-@interface TaskbarPreviewCloseButton : NSView {
-    NSTrackingArea *_trackingArea;
-    BOOL _isHovered;
-}
-@property (nonatomic, copy) dispatch_block_t onClick;
-@end
-
-@implementation TaskbarPreviewCloseButton
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 4.0;
-        self.layer.masksToBounds = YES;
-        self.toolTip = L(@"Close Window");
-    }
-    return self;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    if (self.onClick) {
-        self.onClick();
-    }
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
-    NSRect b = self.bounds;
-    if (_isHovered) {
-        [[NSColor colorWithCalibratedRed:0.90 green:0.15 blue:0.15 alpha:0.95] setFill];
-        NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:4.0 yRadius:4.0];
-        [p fill];
-    } else {
-        [[NSColor colorWithWhite:1.0 alpha:0.08] setFill];
-        NSBezierPath *p = [NSBezierPath bezierPathWithRoundedRect:b xRadius:4.0 yRadius:4.0];
-        [p fill];
-    }
-
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightBold];
-    NSImage *xImg = [[NSImage imageWithSystemSymbolName:@"xmark" accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
-    if (xImg) {
-        NSRect imgR = NSMakeRect((b.size.width - 12)/2.0, (b.size.height - 12)/2.0, 12, 12);
-        [xImg drawInRect:imgR fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:_isHovered ? 1.0 : 0.7];
-    }
-}
-@end
-
-@class TaskbarPreviewPanel;
-
-@protocol TaskbarPreviewPanelDelegate <NSObject>
-- (void)previewPanelDidRequestCloseWindow:(WindowModel *)window;
-- (void)previewPanelDidRequestFocusWindow:(WindowModel *)window;
-- (void)previewPanelMouseDidEnter;
-- (void)previewPanelMouseDidExit;
-@end
-
-@interface TaskbarPreviewContentView : NSVisualEffectView
-@property (nonatomic, weak) TaskbarPreviewPanel *panel;
-@end
-
-@interface TaskbarPreviewPanel : NSPanel {
-    TaskbarPreviewContentView *_effectView;
-    NSImageView *_headerIconView;
-    NSTextField *_headerTitleLabel;
-    TaskbarPreviewCloseButton *_closeBtn;
-    NSImageView *_thumbnailImageView;
-    NSTrackingArea *_panelTrackingArea;
-}
-@property (nonatomic, strong) WindowModel *currentWindow;
-@property (nonatomic, weak) id<TaskbarPreviewPanelDelegate> previewDelegate;
-@property (nonatomic, assign) CGWindowID loadingWindowId;
-
-- (void)showForWindow:(WindowModel *)window aboveButtonScreenRect:(NSRect)btnRect onScreen:(NSScreen *)screen;
-- (void)hidePreview;
-- (void)handleContentClick:(NSEvent *)event;
-@end
-
-@implementation TaskbarPreviewContentView
-- (void)mouseDown:(NSEvent *)event {
-    [self.panel handleContentClick:event];
-}
-@end
-
-@implementation TaskbarPreviewPanel
-
-- (instancetype)init {
-    NSRect r = NSMakeRect(0, 0, 240, 165);
-    self = [super initWithContentRect:r
-                            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
-    if (self) {
-        self.level = CGWindowLevelForKey(kCGMainMenuWindowLevelKey) + 5;
-        self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                  NSWindowCollectionBehaviorTransient |
-                                  NSWindowCollectionBehaviorIgnoresCycle;
-        self.opaque = NO;
-        self.backgroundColor = [NSColor clearColor];
-        self.hasShadow = YES;
-        self.hidesOnDeactivate = NO;
-
-        [self setupUI];
-    }
-    return self;
-}
-
-- (void)setupUI {
-    _effectView = [[TaskbarPreviewContentView alloc] initWithFrame:NSMakeRect(0, 0, 240, 165)];
-    _effectView.panel = self;
-    _effectView.material = NSVisualEffectMaterialHUDWindow;
-    _effectView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    _effectView.state = NSVisualEffectStateActive;
-    _effectView.wantsLayer = YES;
-    _effectView.layer.cornerRadius = 10.0;
-    _effectView.layer.masksToBounds = YES;
-    _effectView.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.18].CGColor;
-    _effectView.layer.borderWidth = 1.0;
-    self.contentView = _effectView;
-
-    // Header bar (y: 165 - 32 = 133, h: 24)
-    _headerIconView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, 137, 20, 20)];
-    _headerIconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    [_effectView addSubview:_headerIconView];
-
-    _headerTitleLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(36, 137, 168, 20)];
-    _headerTitleLabel.editable = NO;
-    _headerTitleLabel.selectable = NO;
-    _headerTitleLabel.bordered = NO;
-    _headerTitleLabel.backgroundColor = [NSColor clearColor];
-    _headerTitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    _headerTitleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
-    _headerTitleLabel.textColor = [NSColor whiteColor];
-    [_effectView addSubview:_headerTitleLabel];
-
-    _closeBtn = [[TaskbarPreviewCloseButton alloc] initWithFrame:NSMakeRect(240 - 30, 137, 20, 20)];
-    __weak typeof(self) weakSelf = self;
-    _closeBtn.onClick = ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.currentWindow) {
-            [strongSelf.previewDelegate previewPanelDidRequestCloseWindow:strongSelf.currentWindow];
-            [strongSelf hidePreview];
-        }
-    };
-    [_effectView addSubview:_closeBtn];
-
-    // Thumbnail view (y: 8, h: 122, x: 8, w: 224)
-    _thumbnailImageView = [[NSImageView alloc] initWithFrame:NSMakeRect(8, 8, 224, 122)];
-    _thumbnailImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _thumbnailImageView.wantsLayer = YES;
-    _thumbnailImageView.layer.cornerRadius = 6.0;
-    _thumbnailImageView.layer.masksToBounds = YES;
-    _thumbnailImageView.layer.backgroundColor = [NSColor colorWithWhite:0.08 alpha:0.8].CGColor;
-    _thumbnailImageView.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
-    _thumbnailImageView.layer.borderWidth = 0.5;
-    [_effectView addSubview:_thumbnailImageView];
-
-    // Tracking area for hover in/out of the preview
-    _panelTrackingArea = [[NSTrackingArea alloc] initWithRect:_effectView.bounds
-                                                     options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                       owner:self
-                                                    userInfo:nil];
-    [_effectView addTrackingArea:_panelTrackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    if ([self.previewDelegate respondsToSelector:@selector(previewPanelMouseDidEnter)]) {
-        [self.previewDelegate previewPanelMouseDidEnter];
-    }
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    if ([self.previewDelegate respondsToSelector:@selector(previewPanelMouseDidExit)]) {
-        [self.previewDelegate previewPanelMouseDidExit];
-    }
-}
-
-- (void)handleContentClick:(NSEvent *)event {
-    NSPoint loc = [_effectView convertPoint:event.locationInWindow fromView:nil];
-    if (!NSPointInRect(loc, _closeBtn.frame)) {
-        if (self.currentWindow && [self.previewDelegate respondsToSelector:@selector(previewPanelDidRequestFocusWindow:)]) {
-            [self.previewDelegate previewPanelDidRequestFocusWindow:self.currentWindow];
-        }
-        [self hidePreview];
-    }
-}
-
-- (void)showForWindow:(WindowModel *)window aboveButtonScreenRect:(NSRect)btnRect onScreen:(NSScreen *)screen {
-    if (!window || window.isPinnedPlaceholder) return;
-    _currentWindow = window;
-
-    _headerIconView.image = window.appIcon;
-    _headerTitleLabel.stringValue = window.windowTitle ?: window.appName ?: @"";
-
-    CGFloat pw = 240.0;
-    CGFloat ph = 165.0;
-
-    CGFloat px = btnRect.origin.x + (btnRect.size.width - pw) / 2.0;
-    CGFloat py = btnRect.origin.y + btnRect.size.height + 6.0;
-
-    if (screen) {
-        CGFloat minX = screen.frame.origin.x + 8.0;
-        CGFloat maxX = screen.frame.origin.x + screen.frame.size.width - pw - 8.0;
-        px = MAX(minX, MIN(px, maxX));
-    }
-
-    [self setFrame:NSMakeRect(px, py, pw, ph) display:YES];
-
-    CGWindowID wid = window.windowId;
-    _loadingWindowId = wid;
-    _thumbnailImageView.image = nil;
-
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        CGImageRef cgImg = CreateLiveWindowImage(wid);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (self.loadingWindowId == wid) {
-                if (cgImg) {
-                    NSImage *img = [[NSImage alloc] initWithCGImage:cgImg size:NSZeroSize];
-                    CGImageRelease(cgImg);
-                    self->_thumbnailImageView.image = img;
-                } else {
-                    self->_thumbnailImageView.image = window.appIcon;
-                }
-            } else if (cgImg) {
-                CGImageRelease(cgImg);
-            }
-        });
-    });
-
-    [self orderFront:nil];
-}
-
-- (void)hidePreview {
-    _currentWindow = nil;
-    _loadingWindowId = 0;
-    [self orderOut:nil];
-}
-
-@end
-
-// ==============================================================================
-// HIDDEN APPS (SYSTEM TRAY FLYOUT, FROSTED GLASS)
-// ==============================================================================
-
-@interface TrayItemData : NSObject
-@property (nonatomic, copy) NSString *appName;
-@property (nonatomic, copy) NSString *subtitle;
-@property (nonatomic, strong) NSImage *appIcon;
-@property (nonatomic, copy) NSString *bundleId;
-@property (nonatomic, strong) WindowModel *windowModel;
-@end
-
-@implementation TrayItemData
-@end
-
-@interface TaskbarTrayRowView : NSView
-@property (nonatomic, strong) TrayItemData *data;
-@property (nonatomic, copy) void (^onClickHandler)(void);
-@property (nonatomic, copy) void (^onUnhideHandler)(void);
-- (instancetype)initWithFrame:(NSRect)frameRect data:(TrayItemData *)data;
-@end
-
-@implementation TaskbarTrayRowView {
-    BOOL _isHovered;
-    NSTrackingArea *_trackingArea;
-    NSImageView *_iconView;
-    NSTextField *_titleLabel;
-    NSTextField *_subtitleLabel;
-    NSButton *_unhideBtn;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect data:(TrayItemData *)data {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        _data = data;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 8.0;
-        self.layer.masksToBounds = YES;
-
-        _iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(8, 8, 32, 32)];
-        _iconView.image = data.appIcon;
-        _iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-        [self addSubview:_iconView];
-
-        _titleLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(48, 24, frameRect.size.width - 130, 18)];
-        _titleLabel.stringValue = data.appName ?: @"";
-        _titleLabel.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightSemibold];
-        _titleLabel.textColor = [NSColor labelColor];
-        _titleLabel.editable = NO;
-        _titleLabel.selectable = NO;
-        _titleLabel.bordered = NO;
-        _titleLabel.drawsBackground = NO;
-        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        [self addSubview:_titleLabel];
-
-        _subtitleLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(48, 6, frameRect.size.width - 130, 16)];
-        _subtitleLabel.stringValue = data.subtitle ?: @"";
-        _subtitleLabel.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
-        _subtitleLabel.textColor = [NSColor secondaryLabelColor];
-        _subtitleLabel.editable = NO;
-        _subtitleLabel.selectable = NO;
-        _subtitleLabel.bordered = NO;
-        _subtitleLabel.drawsBackground = NO;
-        _subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        [self addSubview:_subtitleLabel];
-
-        _unhideBtn = [[NSButton alloc] initWithFrame:NSMakeRect(frameRect.size.width - 76, 11, 68, 26)];
-        _unhideBtn.title = L(@"Show");
-        _unhideBtn.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium];
-        _unhideBtn.bordered = NO;
-        _unhideBtn.wantsLayer = YES;
-        _unhideBtn.layer.cornerRadius = 6.0;
-        _unhideBtn.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.12].CGColor;
-        _unhideBtn.contentTintColor = [NSColor colorWithWhite:0.95 alpha:1.0];
-        _unhideBtn.target = self;
-        _unhideBtn.action = @selector(onUnhideClicked:);
-        [self addSubview:_unhideBtn];
-    }
-    return self;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    self.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    self.layer.backgroundColor = [NSColor clearColor].CGColor;
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    NSPoint locInView = [self convertPoint:event.locationInWindow fromView:nil];
-    if (NSPointInRect(locInView, _unhideBtn.frame)) {
-        return;
-    }
-    if (self.onClickHandler) {
-        self.onClickHandler();
-    }
-}
-
-- (void)onUnhideClicked:(id)sender {
-    if (self.onUnhideHandler) {
-        self.onUnhideHandler();
-    }
-}
-@end
-
-@class TaskbarPanel;
-
-@interface TaskbarTrayFlyoutPanel : NSPanel
-@property (nonatomic, weak) TaskbarPanel *taskbarPanel;
-- (instancetype)initWithTaskbarPanel:(TaskbarPanel *)panel;
-- (void)showAboveButton:(NSButton *)trayButton inScreen:(NSScreen *)screen;
-- (void)closeFlyout;
-- (void)refreshContent;
-@end
-
-@implementation TaskbarTrayFlyoutPanel {
-    NSVisualEffectView *_effectView;
-    id _globalMonitor;
-    id _localMonitor;
-    NSButton *_currentTrayButton;
-    NSScreen *_currentScreen;
-}
-
-- (instancetype)initWithTaskbarPanel:(TaskbarPanel *)panel {
-    self = [super initWithContentRect:NSMakeRect(0, 0, 310, 200)
-                            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
-    if (self) {
-        _taskbarPanel = panel;
-        self.level = CGWindowLevelForKey(kCGMainMenuWindowLevelKey) + 10;
-        self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                  NSWindowCollectionBehaviorTransient |
-                                  NSWindowCollectionBehaviorIgnoresCycle;
-        self.opaque = NO;
-        self.backgroundColor = [NSColor clearColor];
-        self.hasShadow = YES;
-        self.hidesOnDeactivate = NO;
-
-        _effectView = [[NSVisualEffectView alloc] initWithFrame:self.contentView.bounds];
-        _effectView.material = NSVisualEffectMaterialHUDWindow;
-        _effectView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        _effectView.state = NSVisualEffectStateActive;
-        _effectView.wantsLayer = YES;
-        _effectView.layer.cornerRadius = 12.0;
-        _effectView.layer.masksToBounds = YES;
-        _effectView.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        _effectView.layer.borderWidth = 1.0;
-        self.contentView = _effectView;
-    }
-    return self;
-}
-
-- (BOOL)canBecomeKeyWindow {
-    return YES;
-}
-
-- (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 53) { // Escape
-        [self closeFlyout];
-        return;
-    }
-    [super keyDown:event];
-}
-
-- (void)showAboveButton:(NSButton *)trayButton inScreen:(NSScreen *)screen {
-    _currentTrayButton = trayButton;
-    _currentScreen = screen;
-    [self refreshContent];
-    [self orderFront:nil];
-
-    NSRect btnScreenRect = [trayButton.window convertRectToScreen:trayButton.frame];
-    __weak typeof(self) weakSelf = self;
-    if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
-    _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown) handler:^(NSEvent *event) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.isVisible) {
-            NSPoint pt = [NSEvent mouseLocation];
-            if (!NSPointInRect(pt, strongSelf.frame) && !NSPointInRect(pt, btnScreenRect)) {
-                [strongSelf closeFlyout];
-            }
-        }
-    }];
-
-    if (_localMonitor) [NSEvent removeMonitor:_localMonitor];
-    _localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown) handler:^NSEvent *(NSEvent *event) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.isVisible && event.window != strongSelf) {
-            NSPoint pt = [NSEvent mouseLocation];
-            if (!NSPointInRect(pt, strongSelf.frame) && !NSPointInRect(pt, btnScreenRect)) {
-                [strongSelf closeFlyout];
-            }
-        }
-        return event;
-    }];
-}
-
-- (void)closeFlyout {
-    if (_globalMonitor) {
-        [NSEvent removeMonitor:_globalMonitor];
-        _globalMonitor = nil;
-    }
-    if (_localMonitor) {
-        [NSEvent removeMonitor:_localMonitor];
-        _localMonitor = nil;
-    }
-    [self orderOut:nil];
-}
-
-- (void)refreshContent {
-    for (NSView *v in [_effectView.subviews copy]) {
-        [v removeFromSuperview];
-    }
-
-    NSMutableArray<TrayItemData *> *items = [NSMutableArray array];
-    NSArray<WindowModel *> *hiddenWins = [WindowManager sharedManager].hiddenWindows;
-    NSSet<NSString *> *allHiddenBids = [[WindowManager sharedManager] allHiddenBundleIds];
-    NSMutableSet<NSString *> *handledBids = [NSMutableSet set];
-
-    for (WindowModel *win in hiddenWins) {
-        TrayItemData *it = [[TrayItemData alloc] init];
-        it.appName = win.appName ?: L(@"App");
-        if (win.windowTitle && win.windowTitle.length > 0 && ![win.windowTitle isEqualToString:win.appName]) {
-            it.subtitle = win.windowTitle;
-        } else {
-            it.subtitle = L(@"Running in background");
-        }
-        it.appIcon = win.appIcon;
-        it.bundleId = win.appBundleId;
-        it.windowModel = win;
-        [items addObject:it];
-        if (win.appBundleId) [handledBids addObject:win.appBundleId];
-    }
-
-    for (NSString *bid in allHiddenBids) {
-        if (![handledBids containsObject:bid]) {
-            TrayItemData *it = [[TrayItemData alloc] init];
-            NSURL *appUrl = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:bid];
-            NSString *name = nil;
-            NSImage *icon = nil;
-            if (appUrl) {
-                name = [[NSFileManager defaultManager] displayNameAtPath:appUrl.path];
-                icon = [[NSWorkspace sharedWorkspace] iconForFile:appUrl.path];
-            }
-            if (!name || [name isEqualToString:bid]) {
-                if ([bid isEqualToString:@"com.docker.docker"] || [bid containsString:@"docker"]) {
-                    name = @"Docker Desktop";
-                } else if ([bid containsString:@"termius"]) {
-                    name = @"Termius";
-                } else if ([bid containsString:@"openai"]) {
-                    name = @"ChatGPT";
-                } else {
-                    name = bid;
-                }
-            }
-            if ([name hasSuffix:@".app"]) {
-                name = [name substringToIndex:name.length - 4];
-            }
-            it.appName = name;
-            it.subtitle = L(@"Pinned to tray");
-            it.appIcon = icon ?: [NSImage imageWithSystemSymbolName:@"app.dashed" accessibilityDescription:nil];
-            it.bundleId = bid;
-            it.windowModel = nil;
-            [items addObject:it];
-            [handledBids addObject:bid];
-        }
-    }
-
-    CGFloat panelW = 310.0;
-    CGFloat headerH = 42.0;
-    CGFloat contentH = (items.count == 0) ? 90.0 : (items.count * 52.0 + 8.0);
-    CGFloat totalH = headerH + contentH;
-
-    NSRect btnScreenRect = [_currentTrayButton.window convertRectToScreen:_currentTrayButton.frame];
-    CGFloat panelX = btnScreenRect.origin.x + (btnScreenRect.size.width - panelW) / 2.0;
-    CGFloat panelY = btnScreenRect.origin.y + btnScreenRect.size.height + 6.0;
-
-    NSScreen *scr = _currentScreen ?: [NSScreen mainScreen];
-    NSRect scrFrame = scr.frame;
-    if (panelX + panelW > NSMaxX(scrFrame) - 10.0) {
-        panelX = NSMaxX(scrFrame) - panelW - 10.0;
-    }
-    if (panelX < scrFrame.origin.x + 10.0) {
-        panelX = scrFrame.origin.x + 10.0;
-    }
-
-    [self setFrame:NSMakeRect(panelX, panelY, panelW, totalH) display:YES animate:NO];
-    _effectView.frame = self.contentView.bounds;
-
-    // Header
-    NSView *headerView = [[NSView alloc] initWithFrame:NSMakeRect(0, totalH - headerH, panelW, headerH)];
-
-    NSImageView *hdrIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(14, 12, 18, 18)];
-    NSImageSymbolConfiguration *hdrCfg = [NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightSemibold];
-    hdrIcon.image = [[NSImage imageWithSystemSymbolName:@"chevron.up.circle.fill" accessibilityDescription:nil] imageWithSymbolConfiguration:hdrCfg];
-    hdrIcon.contentTintColor = [NSColor colorWithCalibratedRed:0.25 green:0.65 blue:1.0 alpha:0.95];
-    [headerView addSubview:hdrIcon];
-
-    NSTextField *hdrTitle = [[NSTextField alloc] initWithFrame:NSMakeRect(38, 11, 180, 20)];
-    hdrTitle.stringValue = L(@"System Tray");
-    hdrTitle.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
-    hdrTitle.textColor = [NSColor labelColor];
-    hdrTitle.editable = NO;
-    hdrTitle.selectable = NO;
-    hdrTitle.bordered = NO;
-    hdrTitle.drawsBackground = NO;
-    [headerView addSubview:hdrTitle];
-
-    if (items.count > 0) {
-        NSButton *unhideAllBtn = [[NSButton alloc] initWithFrame:NSMakeRect(panelW - 84, 9, 72, 24)];
-        unhideAllBtn.title = L(@"Show All");
-        unhideAllBtn.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightMedium];
-        unhideAllBtn.bordered = NO;
-        unhideAllBtn.wantsLayer = YES;
-        unhideAllBtn.layer.cornerRadius = 5.0;
-        unhideAllBtn.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
-        unhideAllBtn.contentTintColor = [NSColor colorWithWhite:0.9 alpha:1.0];
-        unhideAllBtn.target = self;
-        unhideAllBtn.action = @selector(unhideAllClicked:);
-        [headerView addSubview:unhideAllBtn];
-    }
-    [_effectView addSubview:headerView];
-
-    // Divider
-    NSView *divider = [[NSView alloc] initWithFrame:NSMakeRect(12, totalH - headerH - 1, panelW - 24, 1)];
-    divider.wantsLayer = YES;
-    divider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
-    [_effectView addSubview:divider];
-
-    // List or Empty
-    if (items.count == 0) {
-        NSView *emptyView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, panelW, contentH)];
-
-        NSTextField *empTitle = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 44, panelW - 32, 20)];
-        empTitle.stringValue = L(@"The tray is empty");
-        empTitle.alignment = NSTextAlignmentCenter;
-        empTitle.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
-        empTitle.textColor = [NSColor secondaryLabelColor];
-        empTitle.editable = NO;
-        empTitle.selectable = NO;
-        empTitle.bordered = NO;
-        empTitle.drawsBackground = NO;
-        [emptyView addSubview:empTitle];
-
-        NSTextField *empSub = [[NSTextField alloc] initWithFrame:NSMakeRect(16, 22, panelW - 32, 18)];
-        empSub.stringValue = L(@"Right-click an app on the taskbar to hide it here");
-        empSub.alignment = NSTextAlignmentCenter;
-        empSub.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
-        empSub.textColor = [NSColor tertiaryLabelColor];
-        empSub.editable = NO;
-        empSub.selectable = NO;
-        empSub.bordered = NO;
-        empSub.drawsBackground = NO;
-        [emptyView addSubview:empSub];
-
-        [_effectView addSubview:emptyView];
-    } else {
-        CGFloat startY = totalH - headerH - 6.0;
-        __weak typeof(self) weakSelf = self;
-        for (NSInteger i = 0; i < items.count; i++) {
-            TrayItemData *it = items[i];
-            CGFloat rowY = startY - (i + 1) * 52.0;
-            TaskbarTrayRowView *row = [[TaskbarTrayRowView alloc] initWithFrame:NSMakeRect(8, rowY, panelW - 16, 48) data:it];
-
-            row.onClickHandler = ^{
-                __strong typeof(weakSelf) strongSelf = weakSelf;
-                if (!strongSelf) return;
-                if (it.windowModel) {
-                    [[WindowManager sharedManager] focusWindow:it.windowModel];
-                } else if (it.bundleId) {
-                    NSURL *appUrl = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:it.bundleId];
-                    if (appUrl) {
-                        NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
-                        [[NSWorkspace sharedWorkspace] openApplicationAtURL:appUrl configuration:cfg completionHandler:nil];
-                    }
-                }
-                [strongSelf closeFlyout];
-            };
-
-            row.onUnhideHandler = ^{
-                __strong typeof(weakSelf) strongSelf = weakSelf;
-                if (!strongSelf) return;
-                if (it.bundleId) {
-                    [[WindowManager sharedManager] unhideAppWithBundleId:it.bundleId];
-                }
-                [strongSelf refreshContent];
-            };
-
-            [_effectView addSubview:row];
-        }
-    }
-}
-
-- (void)unhideAllClicked:(id)sender {
-    NSSet<NSString *> *all = [[WindowManager sharedManager] allHiddenBundleIds];
-    for (NSString *bid in [all copy]) {
-        [[WindowManager sharedManager] unhideAppWithBundleId:bid];
-    }
-    [self closeFlyout];
-}
-
-@end
-
-// ROW IN THE OVERFLOW (...) FLYOUT
-@interface TaskbarOverflowRowView : NSView
-@property (nonatomic, strong) WindowModel *windowModel;
-@property (nonatomic, copy) void (^onClickHandler)(void);
-@end
-
-@implementation TaskbarOverflowRowView {
-    BOOL _isHovered;
-    NSTrackingArea *_trackingArea;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect windowModel:(WindowModel *)win {
-    self = [super initWithFrame:frameRect];
-    if (self) {
-        _windowModel = win;
-        self.wantsLayer = YES;
-        self.layer.cornerRadius = 7.0;
-
-        if (win.isFocused) {
-            NSView *accent = [[NSView alloc] initWithFrame:NSMakeRect(2, 10, 3, frameRect.size.height - 20)];
-            accent.wantsLayer = YES;
-            accent.layer.cornerRadius = 1.5;
-            accent.layer.backgroundColor = [NSColor colorWithCalibratedRed:0.25 green:0.75 blue:1.0 alpha:1.0].CGColor;
-            [self addSubview:accent];
-        }
-
-        NSImageView *iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(10, (frameRect.size.height - 26.0) / 2.0, 26, 26)];
-        iconView.image = win.appIcon;
-        iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-        if (win.isMinimized) iconView.alphaValue = 0.65;
-        [self addSubview:iconView];
-
-        CGFloat textX = 44.0;
-        CGFloat textW = frameRect.size.width - textX - 10.0;
-
-        NSTextField *appLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(textX, frameRect.size.height - 21.0, textW, 16)];
-        appLabel.stringValue = win.appName ?: L(@"App");
-        appLabel.font = [NSFont systemFontOfSize:12.5 weight:(win.isFocused ? NSFontWeightSemibold : NSFontWeightMedium)];
-        appLabel.textColor = win.isFocused ? [NSColor whiteColor] : [NSColor labelColor];
-        appLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        appLabel.editable = NO;
-        appLabel.selectable = NO;
-        appLabel.bordered = NO;
-        appLabel.drawsBackground = NO;
-        [self addSubview:appLabel];
-
-        NSTextField *titleLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(textX, 5.0, textW, 14)];
-        titleLabel.stringValue = (win.windowTitle.length > 0) ? win.windowTitle : (win.appName ?: @"");
-        titleLabel.font = [NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular];
-        titleLabel.textColor = [NSColor secondaryLabelColor];
-        titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        titleLabel.editable = NO;
-        titleLabel.selectable = NO;
-        titleLabel.bordered = NO;
-        titleLabel.drawsBackground = NO;
-        [self addSubview:titleLabel];
-    }
-    return self;
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_trackingArea) [self removeTrackingArea:_trackingArea];
-    _trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                                 options:(NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways)
-                                                   owner:self
-                                                userInfo:nil];
-    [self addTrackingArea:_trackingArea];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    _isHovered = YES;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)mouseExited:(NSEvent *)event {
-    _isHovered = NO;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_isHovered) {
-        [[NSColor colorWithWhite:1.0 alpha:0.13] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:7.0 yRadius:7.0] fill];
-    } else if (_windowModel.isFocused) {
-        [[NSColor colorWithWhite:1.0 alpha:0.08] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:7.0 yRadius:7.0] fill];
-    }
-    [super drawRect:dirtyRect];
-}
-
-- (void)mouseUp:(NSEvent *)event {
-    NSPoint pt = [self convertPoint:event.locationInWindow fromView:nil];
-    if (NSPointInRect(pt, self.bounds) && self.onClickHandler) {
-        self.onClickHandler();
-    }
-}
-@end
-
-// FROSTED OVERFLOW (...) FLYOUT
-@interface TaskbarOverflowFlyoutPanel : NSPanel
-- (void)showAboveButton:(NSButton *)overflowButton inScreen:(NSScreen *)screen windows:(NSArray<WindowModel *> *)windows;
-- (void)refreshWithWindows:(NSArray<WindowModel *> *)windows;
-- (void)closeFlyout;
-@end
-
-@implementation TaskbarOverflowFlyoutPanel {
-    NSVisualEffectView *_effectView;
-    id _globalMonitor;
-    id _localMonitor;
-    NSButton *_currentButton;
-    NSScreen *_currentScreen;
-    NSArray<WindowModel *> *_windows;
-}
-
-- (instancetype)init {
-    self = [super initWithContentRect:NSMakeRect(0, 0, 330, 200)
-                            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-                              backing:NSBackingStoreBuffered
-                                defer:NO];
-    if (self) {
-        self.level = CGWindowLevelForKey(kCGMainMenuWindowLevelKey) + 10;
-        self.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                  NSWindowCollectionBehaviorTransient |
-                                  NSWindowCollectionBehaviorIgnoresCycle;
-        self.opaque = NO;
-        self.backgroundColor = [NSColor clearColor];
-        self.hasShadow = YES;
-        self.hidesOnDeactivate = NO;
-
-        _effectView = [[NSVisualEffectView alloc] initWithFrame:self.contentView.bounds];
-        _effectView.material = NSVisualEffectMaterialHUDWindow;
-        _effectView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        _effectView.state = NSVisualEffectStateActive;
-        _effectView.wantsLayer = YES;
-        _effectView.layer.cornerRadius = 12.0;
-        _effectView.layer.masksToBounds = YES;
-        _effectView.layer.borderColor = [NSColor colorWithWhite:1.0 alpha:0.18].CGColor;
-        _effectView.layer.borderWidth = 1.0;
-        self.contentView = _effectView;
-    }
-    return self;
-}
-
-- (BOOL)canBecomeKeyWindow {
-    return YES;
-}
-
-- (void)keyDown:(NSEvent *)event {
-    if (event.keyCode == 53) {
-        [self closeFlyout];
-        return;
-    }
-    [super keyDown:event];
-}
-
-- (void)showAboveButton:(NSButton *)overflowButton inScreen:(NSScreen *)screen windows:(NSArray<WindowModel *> *)windows {
-    _currentButton = overflowButton;
-    _currentScreen = screen;
-    [self refreshWithWindows:windows];
-    [self orderFront:nil];
-
-    NSRect btnScreenRect = [overflowButton.window convertRectToScreen:overflowButton.frame];
-    __weak typeof(self) weakSelf = self;
-    if (_globalMonitor) [NSEvent removeMonitor:_globalMonitor];
-    _globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown) handler:^(NSEvent *event) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.isVisible) {
-            NSPoint pt = [NSEvent mouseLocation];
-            if (!NSPointInRect(pt, strongSelf.frame) && !NSPointInRect(pt, btnScreenRect)) {
-                [strongSelf closeFlyout];
-            }
-        }
-    }];
-
-    if (_localMonitor) [NSEvent removeMonitor:_localMonitor];
-    _localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown) handler:^NSEvent *(NSEvent *event) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (strongSelf && strongSelf.isVisible && event.window != strongSelf) {
-            NSPoint pt = [NSEvent mouseLocation];
-            if (!NSPointInRect(pt, strongSelf.frame) && !NSPointInRect(pt, btnScreenRect)) {
-                [strongSelf closeFlyout];
-            }
-        }
-        return event;
-    }];
-}
-
-- (void)closeFlyout {
-    if (_globalMonitor) {
-        [NSEvent removeMonitor:_globalMonitor];
-        _globalMonitor = nil;
-    }
-    if (_localMonitor) {
-        [NSEvent removeMonitor:_localMonitor];
-        _localMonitor = nil;
-    }
-    [self orderOut:nil];
-}
-
-- (void)refreshWithWindows:(NSArray<WindowModel *> *)windows {
-    _windows = windows ?: @[];
-    for (NSView *v in [_effectView.subviews copy]) {
-        [v removeFromSuperview];
-    }
-
-    if (_windows.count == 0) {
-        [self closeFlyout];
-        return;
-    }
-
-    CGFloat panelW = 330.0;
-    CGFloat headerH = 36.0;
-    CGFloat rowH = 44.0;
-    CGFloat rowStep = 48.0;
-    CGFloat listContentH = _windows.count * rowStep + 6.0;
-    CGFloat maxListH = 380.0;
-    CGFloat visibleListH = MIN(listContentH, maxListH);
-    CGFloat totalH = headerH + visibleListH + 8.0;
-
-    NSRect btnScreenRect = _currentButton ? [_currentButton.window convertRectToScreen:_currentButton.frame] : NSZeroRect;
-    NSRect scrFrame = _currentScreen ? _currentScreen.frame : [NSScreen mainScreen].frame;
-
-    CGFloat x = NSMidX(btnScreenRect) - panelW / 2.0;
-    if (x + panelW > NSMaxX(scrFrame) - 8.0) x = NSMaxX(scrFrame) - panelW - 8.0;
-    if (x < NSMinX(scrFrame) + 8.0) x = NSMinX(scrFrame) + 8.0;
-    CGFloat y = NSMaxY(btnScreenRect) + 8.0;
-
-    [self setFrame:NSMakeRect(x, y, panelW, totalH) display:YES];
-    _effectView.frame = self.contentView.bounds;
-
-    NSTextField *header = [[NSTextField alloc] initWithFrame:NSMakeRect(14, totalH - 26, panelW - 28, 18)];
-    header.stringValue = [NSString stringWithFormat:L(@"More Windows (%lu)"), (unsigned long)_windows.count];
-    header.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
-    header.textColor = [NSColor secondaryLabelColor];
-    header.editable = NO;
-    header.selectable = NO;
-    header.bordered = NO;
-    header.drawsBackground = NO;
-    [_effectView addSubview:header];
-
-    NSView *divider = [[NSView alloc] initWithFrame:NSMakeRect(12, totalH - headerH, panelW - 24, 1)];
-    divider.wantsLayer = YES;
-    divider.layer.backgroundColor = [NSColor colorWithWhite:1.0 alpha:0.10].CGColor;
-    [_effectView addSubview:divider];
-
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 4, panelW, visibleListH)];
-    scroll.drawsBackground = NO;
-    scroll.hasVerticalScroller = (listContentH > maxListH);
-    scroll.autohidesScrollers = YES;
-
-    NSView *doc = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, panelW, listContentH)];
-    __weak typeof(self) weakSelf = self;
-    for (NSInteger i = 0; i < _windows.count; i++) {
-        WindowModel *win = _windows[i];
-        CGFloat rowY = listContentH - 4.0 - (i + 1) * rowStep;
-        TaskbarOverflowRowView *row = [[TaskbarOverflowRowView alloc] initWithFrame:NSMakeRect(8, rowY, panelW - 16, rowH) windowModel:win];
-        row.onClickHandler = ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            [[WindowManager sharedManager] focusWindow:win];
-            [strongSelf closeFlyout];
-        };
-        [doc addSubview:row];
-    }
-
-    scroll.documentView = doc;
-    // Scroll to the top of the list
-    [doc scrollPoint:NSMakePoint(0, MAX(0, listContentH - visibleListH))];
-    [_effectView addSubview:scroll];
-}
-@end
 
 @interface TaskbarPanel () <TaskbarButtonDelegate, NSMenuDelegate, TaskbarPreviewPanelDelegate> {
     TaskbarEffectView *_effectView;
@@ -1441,6 +31,12 @@ static inline CGFloat ButtonWidthForStyle(TaskbarButtonStyle style) {
     TaskbarOverflowFlyoutPanel *_overflowFlyoutPanel;
     NSArray<WindowModel *> *_overflowWindows;
     NSTimer *_previewDismissTimer;
+    StartMenuPanel *_startPanel;
+
+    // Auto-hide
+    BOOL _autoHidden;
+    NSTimer *_autoHideTimer;
+    NSTrackingArea *_autoHideTracking;
 
     BOOL _isDraggingButton;
     TaskbarButton *_draggedButton;
@@ -1448,106 +44,6 @@ static inline CGFloat ButtonWidthForStyle(TaskbarButtonStyle style) {
     CGFloat _draggedStartMouseXInContainer;
 }
 @end
-
-@implementation TaskbarEffectView
-- (void)rightMouseDown:(NSEvent *)event {
-    [self.panel showTaskbarContextMenuWithEvent:event fromView:self];
-}
-@end
-
-@implementation TaskbarContainerView
-- (void)rightMouseDown:(NSEvent *)event {
-    [self.panel showTaskbarContextMenuWithEvent:event fromView:self];
-}
-@end
-
-static inline NSImage *RealMacTrashIcon(CGFloat size) {
-    NSString *trashPath = [@"~/.Trash" stringByExpandingTildeInPath];
-    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:trashPath error:nil];
-    BOOL empty = YES;
-    for (NSString *item in items) {
-        if (![item isEqualToString:@".DS_Store"]) {
-            empty = NO;
-            break;
-        }
-    }
-    NSString *dockPath = empty ?
-        @"/System/Library/CoreServices/Dock.app/Contents/Resources/trashempty@2x.png" :
-        @"/System/Library/CoreServices/Dock.app/Contents/Resources/trashfull@2x.png";
-    NSImage *img = [[NSImage alloc] initWithContentsOfFile:dockPath];
-    if (!img) {
-        NSString *corePath = empty ?
-            @"/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/TrashIcon.icns" :
-            @"/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/FullTrashIcon.icns";
-        img = [[NSImage alloc] initWithContentsOfFile:corePath];
-    }
-    if (img) {
-        NSImage *copy = [img copy];
-        [copy setSize:NSMakeSize(size, size)];
-        return copy;
-    }
-    return nil;
-}
-
-// ICON NORMALIZER (SAME CANVAS FOR EVERY ICON SO THEY LINE UP)
-static inline NSImage *MakeAppMenuIcon(NSString *path, CGFloat canvasSize, CGFloat iconSize) {
-    NSString *expanded = [path stringByExpandingTildeInPath];
-    NSImage *appIcon = [[NSWorkspace sharedWorkspace] iconForFile:expanded];
-    return [NSImage imageWithSize:NSMakeSize(canvasSize, canvasSize) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-        CGFloat offset = (canvasSize - iconSize) / 2.0;
-        NSRect targetRect = NSMakeRect(offset, offset, iconSize, iconSize);
-        if (appIcon) {
-            [appIcon drawInRect:targetRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-        }
-        return YES;
-    }];
-}
-
-static inline NSImage *MakeTrashMenuIcon(CGFloat canvasSize, CGFloat iconSize) {
-    return [NSImage imageWithSize:NSMakeSize(canvasSize, canvasSize) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-        NSImage *trashImg = RealMacTrashIcon(iconSize);
-        CGFloat offset = (canvasSize - iconSize) / 2.0;
-        NSRect targetRect = NSMakeRect(offset, offset, iconSize, iconSize);
-        if (trashImg) {
-            [trashImg drawInRect:targetRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-        }
-        return YES;
-    }];
-}
-
-static inline NSImage *MakeSymbolBadgeMenuIcon(NSString *symbolName, CGFloat canvasSize, CGFloat badgeSize, CGFloat pointSize, NSColor *bgColor, NSColor *tintColor) {
-    return [NSImage imageWithSize:NSMakeSize(canvasSize, canvasSize) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-        CGFloat offset = (canvasSize - badgeSize) / 2.0;
-        NSRect badgeRect = NSMakeRect(offset, offset, badgeSize, badgeSize);
-        if (bgColor) {
-            [bgColor setFill];
-            NSBezierPath *bgPath = [NSBezierPath bezierPathWithRoundedRect:badgeRect xRadius:6.0 yRadius:6.0];
-            [bgPath fill];
-        }
-        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pointSize weight:NSFontWeightSemibold];
-        if (tintColor) {
-            cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:tintColor]];
-        }
-        NSImage *sym = [[NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
-        if (sym) {
-            NSSize symSize = sym.size;
-            NSRect symRect = NSMakeRect(offset + (badgeSize - symSize.width) / 2.0,
-                                        offset + (badgeSize - symSize.height) / 2.0,
-                                        symSize.width, symSize.height);
-            [sym drawInRect:symRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-        }
-        return YES;
-    }];
-}
-
-static inline void StyleMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isBold) {
-    if (!item || !item.title) return;
-    NSFont *font = isBold ? [NSFont boldSystemFontOfSize:fontSize] : [NSFont systemFontOfSize:fontSize weight:NSFontWeightMedium];
-    item.attributedTitle = [[NSAttributedString alloc] initWithString:item.title attributes:@{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: [NSColor labelColor]
-    }];
-}
 
 @implementation TaskbarPanel
 
@@ -1582,6 +78,13 @@ static inline void StyleMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isBold
                                                  selector:@selector(onWindowsUpdated:)
                                                      name:WindowManagerDidUpdateWindowsNotification
                                                    object:nil];
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onPrefsChanged:)
+                                                     name:TasklinePrefsDidChangeNotification
+                                                   object:nil];
+
+        [self applyAutoHideAnimated:NO];
 
         // Listen for button style changes (synced across displays)
         [[NSNotificationCenter defaultCenter] addObserver:self
@@ -1630,6 +133,11 @@ static inline void StyleMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isBold
     [self rebuildButtons];
 }
 
+- (void)onPrefsChanged:(NSNotification *)note {
+    [self rebuildButtons];
+    [self applyAutoHideAnimated:YES];
+}
+
 - (void)onWindowsUpdated:(NSNotification *)note {
     [self rebuildButtons];
 }
@@ -1638,6 +146,7 @@ static inline void StyleMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isBold
     if (!screen) return;
 
     NSRect frame = NSMakeRect(screen.frame.origin.x, screen.frame.origin.y, screen.frame.size.width, kTaskbarHeight);
+    if (_autoHidden) frame.origin.y -= (kTaskbarHeight - 2.0);
     [self setFrame:frame display:YES];
 
     _effectView.frame = self.contentView.bounds;
@@ -1864,6 +373,27 @@ static void SendSystemAppleEvent(OSType eventID) {
     [contextMenu addItem:header];
     [contextMenu addItem:[NSMenuItem separatorItem]];
 
+    NSMenuItem *prefsItem = [[NSMenuItem alloc] initWithTitle:L(@"Taskline Settings…") action:@selector(openSettings:) keyEquivalent:@","];
+    prefsItem.target = self;
+    prefsItem.image = MakeSymbolBadgeMenuIcon(@"gearshape.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.45 green:0.50 blue:0.58 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(prefsItem, kFont, NO);
+    [contextMenu addItem:prefsItem];
+
+    NSMenuItem *groupItem = [[NSMenuItem alloc] initWithTitle:L(@"Group Windows by App") action:@selector(toggleGroupWindows:) keyEquivalent:@""];
+    groupItem.target = self;
+    groupItem.state = TasklinePrefs.groupWindowsByApp ? NSControlStateValueOn : NSControlStateValueOff;
+    groupItem.image = MakeSymbolBadgeMenuIcon(@"square.stack.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.20 green:0.60 blue:0.80 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(groupItem, kFont, NO);
+    [contextMenu addItem:groupItem];
+
+    NSMenuItem *autoHideItem = [[NSMenuItem alloc] initWithTitle:L(@"Automatically Hide the Taskbar") action:@selector(toggleAutoHideTaskbar:) keyEquivalent:@""];
+    autoHideItem.target = self;
+    autoHideItem.state = TasklinePrefs.autoHideTaskbar ? NSControlStateValueOn : NSControlStateValueOff;
+    autoHideItem.image = MakeSymbolBadgeMenuIcon(@"arrow.down.to.line", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.40 blue:0.80 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(autoHideItem, kFont, NO);
+    [contextMenu addItem:autoHideItem];
+    [contextMenu addItem:[NSMenuItem separatorItem]];
+
     // 1. BUTTON STYLE (submenu)
     NSMenuItem *styleMenuParent = [[NSMenuItem alloc] initWithTitle:L(@"Button Style") action:nil keyEquivalent:@""];
     styleMenuParent.image = MakeSymbolBadgeMenuIcon(@"rectangle.split.3x1", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.30 green:0.65 blue:0.60 alpha:0.90], [NSColor whiteColor]);
@@ -1970,7 +500,7 @@ static void SendSystemAppleEvent(OSType eventID) {
     StyleMenuItem(subSleep, kFont, NO);
     [powerSub addItem:subSleep];
 
-    NSMenuItem *subRestart = [[NSMenuItem alloc] initWithTitle:L(@"Restart") action:@selector(actionRestart:) keyEquivalent:@""];
+    NSMenuItem *subRestart = [[NSMenuItem alloc] initWithTitle:L(@"Restart…") action:@selector(actionRestart:) keyEquivalent:@""];
     subRestart.target = self;
     subRestart.image = MakeSymbolBadgeMenuIcon(@"arrow.clockwise", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.20 green:0.65 blue:0.85 alpha:0.85], [NSColor whiteColor]);
     StyleMenuItem(subRestart, kFont, NO);
@@ -1985,8 +515,8 @@ static void SendSystemAppleEvent(OSType eventID) {
     powerParent.submenu = powerSub;
     [contextMenu addItem:powerParent];
 
-    // 8. SHUT DOWN (one click: shuts down immediately, no 60s countdown)
-    NSMenuItem *shutdownItem = [[NSMenuItem alloc] initWithTitle:L(@"Shut Down") action:@selector(actionShutDown:) keyEquivalent:@""];
+    // 8. SHUT DOWN (asks for confirmation first)
+    NSMenuItem *shutdownItem = [[NSMenuItem alloc] initWithTitle:L(@"Shut Down…") action:@selector(actionShutDown:) keyEquivalent:@""];
     shutdownItem.target = self;
     shutdownItem.image = MakeSymbolBadgeMenuIcon(@"power", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.92 green:0.25 blue:0.25 alpha:0.95], [NSColor whiteColor]);
     StyleMenuItem(shutdownItem, kFont, NO);
@@ -2000,6 +530,14 @@ static void SendSystemAppleEvent(OSType eventID) {
     quitItem.image = MakeSymbolBadgeMenuIcon(@"xmark", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.75 green:0.25 blue:0.25 alpha:0.85], [NSColor whiteColor]);
     StyleMenuItem(quitItem, kFont, NO);
     [contextMenu addItem:quitItem];
+}
+
+- (void)toggleGroupWindows:(NSMenuItem *)sender {
+    TasklinePrefs.groupWindowsByApp = !TasklinePrefs.groupWindowsByApp;
+}
+
+- (void)toggleAutoHideTaskbar:(NSMenuItem *)sender {
+    TasklinePrefs.autoHideTaskbar = !TasklinePrefs.autoHideTaskbar;
 }
 
 - (void)togglePinAppAction:(NSMenuItem *)sender {
@@ -2048,7 +586,10 @@ static void SendSystemAppleEvent(OSType eventID) {
         }
     }
 
-    NSLog(@"[TaskbarPanel Screen %ld] Rebuild buttons: %lu windows visible on this display.", (long)self.screenIndex, (unsigned long)myWindows.count);
+    if (TasklinePrefs.groupWindowsByApp) {
+        myWindows = [[self groupWindowsByApp:myWindows] mutableCopy];
+    }
+
 
     // If no windows were found at all AND Accessibility permission is missing
     if (allWindows.count == 0 && ![WindowManager isAccessibilityTrusted]) {
@@ -2175,6 +716,141 @@ static void SendSystemAppleEvent(OSType eventID) {
     [_trashButton updateTrashIcon];
 }
 
+// One button per app, in the order of each app's first window. Pinned placeholders stay as they are.
+- (NSArray<WindowModel *> *)groupWindowsByApp:(NSArray<WindowModel *> *)windows {
+    NSMutableArray<NSString *> *order = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray<WindowModel *> *> *groups = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, WindowModel *> *placeholders = [NSMutableDictionary dictionary];
+    for (WindowModel *w in windows) {
+        NSString *key = w.isPinnedPlaceholder ? [@"pin:" stringByAppendingString:w.appBundleId ?: @""]
+                                              : (w.appBundleId ?: [NSString stringWithFormat:@"pid:%d", w.pid]);
+        if (w.isPinnedPlaceholder) {
+            placeholders[key] = w;
+            [order addObject:key];
+            continue;
+        }
+        if (!groups[key]) {
+            groups[key] = [NSMutableArray array];
+            [order addObject:key];
+        }
+        [groups[key] addObject:w];
+    }
+    NSMutableArray<WindowModel *> *out = [NSMutableArray array];
+    for (NSString *key in order) {
+        if (placeholders[key]) {
+            [out addObject:placeholders[key]];
+        } else {
+            [out addObject:[WindowModel groupModelForWindows:groups[key]]];
+        }
+    }
+    return out;
+}
+
+/// The window a click should bring forward. For a group: the next window after the
+/// focused one (so repeated clicks cycle through them), else the group's front window.
+- (WindowModel *)targetWindowForModel:(WindowModel *)model {
+    NSArray<WindowModel *> *members = model.groupedWindows;
+    if (members.count == 0) return model;
+    for (NSUInteger i = 0; i < members.count; i++) {
+        if (members[i].isFocused) {
+            return members.count > 1 ? members[(i + 1) % members.count] : members[i];
+        }
+    }
+    for (WindowModel *m in members) {
+        if (m.windowRef && model.windowRef && CFEqual(m.windowRef, model.windowRef)) return m;
+    }
+    return members.firstObject;
+}
+
+#pragma mark - Keyboard shortcuts
+
+- (void)activateButtonAtIndex:(NSUInteger)index {
+    if (index < _buttonViews.count) {
+        [self taskbarButtonClicked:_buttonViews[index]];
+    }
+}
+
+#pragma mark - Auto-hide
+
+- (NSRect)shownFrame {
+    NSScreen *scr = [self currentScreen];
+    return NSMakeRect(scr.frame.origin.x, scr.frame.origin.y, scr.frame.size.width, kTaskbarHeight);
+}
+
+- (NSRect)hiddenFrame {
+    NSRect f = [self shownFrame];
+    f.origin.y -= (kTaskbarHeight - 2.0); // leave a 2pt strip to catch the pointer
+    return f;
+}
+
+- (void)applyAutoHideAnimated:(BOOL)animated {
+    if (!_autoHideTracking) {
+        _autoHideTracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                         options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                                           owner:self userInfo:nil];
+        [self.contentView addTrackingArea:_autoHideTracking];
+    }
+    if (TasklinePrefs.autoHideTaskbar) {
+        if (!NSPointInRect([NSEvent mouseLocation], [self shownFrame])) {
+            [self setAutoHidden:YES animated:animated];
+        }
+    } else {
+        [_autoHideTimer invalidate];
+        [self setAutoHidden:NO animated:animated];
+    }
+}
+
+- (void)setAutoHidden:(BOOL)hidden animated:(BOOL)animated {
+    _autoHidden = hidden;
+    NSRect target = hidden ? [self hiddenFrame] : [self shownFrame];
+    if (NSEqualRects(self.frame, target)) return;
+    if (animated) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.18;
+            [[self animator] setFrame:target display:YES];
+        }];
+    } else {
+        [self setFrame:target display:YES];
+    }
+}
+
+/// Shows the taskbar now (e.g. for a keyboard shortcut); it hides again once the pointer is away.
+- (void)revealTemporarily {
+    if (!TasklinePrefs.autoHideTaskbar) return;
+    [self setAutoHidden:NO animated:YES];
+    [self scheduleAutoHideCheck];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    if (TasklinePrefs.autoHideTaskbar) {
+        [_autoHideTimer invalidate];
+        [self setAutoHidden:NO animated:YES];
+    }
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    if (TasklinePrefs.autoHideTaskbar) [self scheduleAutoHideCheck];
+}
+
+- (void)scheduleAutoHideCheck {
+    [_autoHideTimer invalidate];
+    __weak typeof(self) weakSelf = self;
+    _autoHideTimer = [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:NO block:^(NSTimer *t) {
+        [weakSelf autoHideCheck];
+    }];
+}
+
+- (void)autoHideCheck {
+    if (!TasklinePrefs.autoHideTaskbar || _autoHidden) return;
+    BOOL busy = NSPointInRect([NSEvent mouseLocation], self.frame) || _isDraggingButton ||
+                _startPanel.isVisible || _trayFlyoutPanel.isVisible || _overflowFlyoutPanel.isVisible || _previewPanel.isVisible;
+    if (busy) {
+        [self scheduleAutoHideCheck];
+    } else {
+        [self setAutoHidden:YES animated:YES];
+    }
+}
+
 #pragma mark - TaskbarButtonDelegate (Click & Drag Reorder)
 
 - (void)taskbarButtonClicked:(TaskbarButton *)button {
@@ -2192,8 +868,8 @@ static void SendSystemAppleEvent(OSType eventID) {
         }
         return;
     }
-    // A click focuses exactly that window (no hide/show toggle)
-    [[WindowManager sharedManager] focusWindow:button.windowModel];
+    // A click focuses exactly that window (no hide/show toggle); a group cycles through its windows
+    [[WindowManager sharedManager] focusWindow:[self targetWindowForModel:button.windowModel]];
 }
 
 - (void)taskbarButtonCloseClicked:(TaskbarButton *)button {
@@ -2292,7 +968,11 @@ static void SendSystemAppleEvent(OSType eventID) {
     // Sync the new order to WindowManager so it persists
     NSMutableArray<NSNumber *> *orderedIds = [NSMutableArray array];
     for (TaskbarButton *b in _buttonViews) {
-        [orderedIds addObject:@(b.windowModel.windowId)];
+        if (b.windowModel.groupedWindows.count > 0) {
+            for (WindowModel *m in b.windowModel.groupedWindows) [orderedIds addObject:@(m.windowId)];
+        } else {
+            [orderedIds addObject:@(b.windowModel.windowId)];
+        }
     }
     [[WindowManager sharedManager] reorderWindowsWithIds:orderedIds onScreen:self.screenIndex];
 }
@@ -2470,192 +1150,22 @@ static void SendSystemAppleEvent(OSType eventID) {
     [_trayFlyoutPanel showAboveButton:_trayButton inScreen:scr];
 }
 
-// START MENU (28px icon canvas for every item so everything lines up)
+// START MENU
 - (void)onStartClicked:(id)sender {
-    NSMenu *startMenu = [[NSMenu alloc] initWithTitle:@"StartMenu"];
-    const CGFloat kCanvas = 28.0;
-    const CGFloat kBadge = 24.0;
-    const CGFloat kIcon = 24.0;
-    const CGFloat kFont = 13.5;
+    [self toggleStartMenu];
+}
 
-    // 1. MAIN SHORTCUTS (24px icon centered in a 28px canvas)
-    NSMenuItem *finderItem = [[NSMenuItem alloc] initWithTitle:@"Finder" action:@selector(openAppFinder:) keyEquivalent:@""];
-    finderItem.target = self;
-    finderItem.image = MakeAppMenuIcon(@"/System/Library/CoreServices/Finder.app", kCanvas, kIcon);
-    [startMenu addItem:finderItem];
-
-    NSMenuItem *appsFolderItem = [[NSMenuItem alloc] initWithTitle:L(@"Applications") action:@selector(openApplicationsFolder:) keyEquivalent:@""];
-    appsFolderItem.target = self;
-    appsFolderItem.image = MakeAppMenuIcon(@"/Applications", kCanvas, kIcon);
-    [startMenu addItem:appsFolderItem];
-
-    NSMenuItem *downloadsItem = [[NSMenuItem alloc] initWithTitle:L(@"Downloads") action:@selector(openDownloadsFolder:) keyEquivalent:@""];
-    downloadsItem.target = self;
-    downloadsItem.image = MakeAppMenuIcon(@"~/Downloads", kCanvas, kIcon);
-    [startMenu addItem:downloadsItem];
-
-    NSMenuItem *settingsItem = [[NSMenuItem alloc] initWithTitle:L(@"System Settings") action:@selector(openSystemSettings:) keyEquivalent:@""];
-    settingsItem.target = self;
-    settingsItem.image = MakeAppMenuIcon(@"/System/Applications/System Settings.app", kCanvas, kIcon);
-    [startMenu addItem:settingsItem];
-
-    NSMenuItem *trashItem = [[NSMenuItem alloc] initWithTitle:L(@"Trash") action:@selector(onTrashClicked:) keyEquivalent:@""];
-    trashItem.target = self;
-    trashItem.image = MakeTrashMenuIcon(kCanvas, kIcon);
-    [startMenu addItem:trashItem];
-
-    // 2. OTHER APPS (submenu)
-    NSMenuItem *moreAppsItem = [[NSMenuItem alloc] initWithTitle:L(@"Other Apps") action:nil keyEquivalent:@""];
-    moreAppsItem.image = MakeSymbolBadgeMenuIcon(@"square.grid.2x2.fill", kCanvas, kBadge, 13.0, [NSColor colorWithCalibratedRed:0.35 green:0.45 blue:0.95 alpha:0.90], [NSColor whiteColor]);
-    NSMenu *moreAppsSub = [[NSMenu alloc] init];
-
-    NSMenuItem *chromeItem = [[NSMenuItem alloc] initWithTitle:@"Google Chrome" action:@selector(openAppChrome:) keyEquivalent:@""];
-    chromeItem.target = self;
-    chromeItem.image = MakeAppMenuIcon(@"/Applications/Google Chrome.app", kCanvas, kIcon);
-    StyleMenuItem(chromeItem, kFont, NO);
-    [moreAppsSub addItem:chromeItem];
-
-    NSMenuItem *safariItem = [[NSMenuItem alloc] initWithTitle:@"Safari" action:@selector(openAppSafari:) keyEquivalent:@""];
-    safariItem.target = self;
-    safariItem.image = MakeAppMenuIcon(@"/Applications/Safari.app", kCanvas, kIcon);
-    StyleMenuItem(safariItem, kFont, NO);
-    [moreAppsSub addItem:safariItem];
-
-    NSMenuItem *termItem = [[NSMenuItem alloc] initWithTitle:@"Terminal" action:@selector(openAppTerminal:) keyEquivalent:@""];
-    termItem.target = self;
-    termItem.image = MakeAppMenuIcon(@"/System/Applications/Utilities/Terminal.app", kCanvas, kIcon);
-    StyleMenuItem(termItem, kFont, NO);
-    [moreAppsSub addItem:termItem];
-
-    NSMenuItem *notesItem = [[NSMenuItem alloc] initWithTitle:L(@"Notes") action:@selector(openAppNotes:) keyEquivalent:@""];
-    notesItem.target = self;
-    notesItem.image = MakeAppMenuIcon(@"/System/Applications/Notes.app", kCanvas, kIcon);
-    StyleMenuItem(notesItem, kFont, NO);
-    [moreAppsSub addItem:notesItem];
-
-    NSMenuItem *activityItem = [[NSMenuItem alloc] initWithTitle:L(@"Activity Monitor") action:@selector(openActivityMonitor:) keyEquivalent:@""];
-    activityItem.target = self;
-    activityItem.image = MakeAppMenuIcon(@"/System/Applications/Utilities/Activity Monitor.app", kCanvas, kIcon);
-    StyleMenuItem(activityItem, kFont, NO);
-    [moreAppsSub addItem:activityItem];
-
-    moreAppsItem.submenu = moreAppsSub;
-    [startMenu addItem:moreAppsItem];
-
-    [startMenu addItem:[NSMenuItem separatorItem]];
-
-    // 3. TASKBAR SETTINGS (submenu)
-    NSMenuItem *taskbarSettingsItem = [[NSMenuItem alloc] initWithTitle:L(@"Taskbar Settings") action:nil keyEquivalent:@""];
-    taskbarSettingsItem.image = MakeSymbolBadgeMenuIcon(@"gearshape.fill", kCanvas, kBadge, 13.0, [NSColor colorWithCalibratedRed:0.45 green:0.50 blue:0.58 alpha:0.90], [NSColor whiteColor]);
-    NSMenu *taskbarSub = [[NSMenu alloc] init];
-
-    // Button style
-    NSMenuItem *styleParent = [[NSMenuItem alloc] initWithTitle:L(@"Button Style") action:nil keyEquivalent:@""];
-    styleParent.image = MakeSymbolBadgeMenuIcon(@"rectangle.split.3x1", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.30 green:0.65 blue:0.60 alpha:0.90], [NSColor whiteColor]);
-    NSMenu *styleSub = [[NSMenu alloc] init];
-    NSMenuItem *iconOnlyItem = [[NSMenuItem alloc] initWithTitle:L(@"Large Icons Only") action:@selector(selectStyleAction:) keyEquivalent:@""];
-    iconOnlyItem.target = self;
-    iconOnlyItem.tag = TaskbarButtonStyleIconOnly;
-    iconOnlyItem.state = (_currentButtonStyle == TaskbarButtonStyleIconOnly) ? NSControlStateValueOn : NSControlStateValueOff;
-    StyleMenuItem(iconOnlyItem, kFont, NO);
-    [styleSub addItem:iconOnlyItem];
-
-    NSMenuItem *shortTitleItem = [[NSMenuItem alloc] initWithTitle:L(@"Icons with Short Titles") action:@selector(selectStyleAction:) keyEquivalent:@""];
-    shortTitleItem.target = self;
-    shortTitleItem.tag = TaskbarButtonStyleShortTitle;
-    shortTitleItem.state = (_currentButtonStyle == TaskbarButtonStyleShortTitle) ? NSControlStateValueOn : NSControlStateValueOff;
-    StyleMenuItem(shortTitleItem, kFont, NO);
-    [styleSub addItem:shortTitleItem];
-    styleParent.submenu = styleSub;
-    StyleMenuItem(styleParent, kFont, NO);
-    [taskbarSub addItem:styleParent];
-
-    // Automatically hide the Dock
-    BOOL autohide = [WindowManager isDockAutohideEnabled];
-    NSMenuItem *dockToggle = [[NSMenuItem alloc] initWithTitle:L(@"Automatically Hide the Dock") action:@selector(toggleDockAutohide:) keyEquivalent:@""];
-    dockToggle.target = self;
-    dockToggle.state = autohide ? NSControlStateValueOn : NSControlStateValueOff;
-    StyleMenuItem(dockToggle, kFont, NO);
-    [taskbarSub addItem:dockToggle];
-
-    // Keep the Dock from appearing
-    BOOL hoverDisabled = [WindowManager isDockHoverDisabled];
-    NSMenuItem *hoverToggle = [[NSMenuItem alloc] initWithTitle:L(@"Keep the Dock from Appearing on Hover") action:@selector(toggleDockHoverDisabled:) keyEquivalent:@""];
-    hoverToggle.target = self;
-    hoverToggle.state = hoverDisabled ? NSControlStateValueOn : NSControlStateValueOff;
-    StyleMenuItem(hoverToggle, kFont, NO);
-    [taskbarSub addItem:hoverToggle];
-
-    // Launch at login
-    BOOL isStartup = [WindowManager isLaunchAtStartupEnabled];
-    NSMenuItem *startupToggle = [[NSMenuItem alloc] initWithTitle:L(@"Launch at Login") action:@selector(toggleLaunchAtStartup:) keyEquivalent:@""];
-    startupToggle.target = self;
-    startupToggle.state = isStartup ? NSControlStateValueOn : NSControlStateValueOff;
-    StyleMenuItem(startupToggle, kFont, NO);
-    [taskbarSub addItem:startupToggle];
-
-    [taskbarSub addItem:[NSMenuItem separatorItem]];
-
-    // Quit Taskline
-    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:L(@"Quit Taskline") action:@selector(quitApp:) keyEquivalent:@"q"];
-    quitItem.target = self;
-    quitItem.image = MakeSymbolBadgeMenuIcon(@"xmark", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.75 green:0.25 blue:0.25 alpha:0.85], [NSColor whiteColor]);
-    StyleMenuItem(quitItem, kFont, NO);
-    [taskbarSub addItem:quitItem];
-
-    taskbarSettingsItem.submenu = taskbarSub;
-    [startMenu addItem:taskbarSettingsItem];
-
-    [startMenu addItem:[NSMenuItem separatorItem]];
-
-    // 4. POWER (submenu)
-    NSMenuItem *powerOptionsItem = [[NSMenuItem alloc] initWithTitle:L(@"Power") action:nil keyEquivalent:@""];
-    powerOptionsItem.image = MakeSymbolBadgeMenuIcon(@"powersleep", kCanvas, kBadge, 13.0, [NSColor colorWithCalibratedRed:0.95 green:0.60 blue:0.20 alpha:0.90], [NSColor whiteColor]);
-    NSMenu *powerSub = [[NSMenu alloc] init];
-
-    NSMenuItem *lockItem = [[NSMenuItem alloc] initWithTitle:L(@"Lock Screen") action:@selector(actionLockScreen:) keyEquivalent:@""];
-    lockItem.target = self;
-    lockItem.image = MakeSymbolBadgeMenuIcon(@"lock.fill", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.50 green:0.50 blue:0.55 alpha:0.85], [NSColor whiteColor]);
-    StyleMenuItem(lockItem, kFont, NO);
-    [powerSub addItem:lockItem];
-
-    NSMenuItem *sleepItem = [[NSMenuItem alloc] initWithTitle:L(@"Sleep") action:@selector(actionSleep:) keyEquivalent:@""];
-    sleepItem.target = self;
-    sleepItem.image = MakeSymbolBadgeMenuIcon(@"moon.fill", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.40 green:0.35 blue:0.75 alpha:0.85], [NSColor whiteColor]);
-    StyleMenuItem(sleepItem, kFont, NO);
-    [powerSub addItem:sleepItem];
-
-    NSMenuItem *restartItem = [[NSMenuItem alloc] initWithTitle:L(@"Restart") action:@selector(actionRestart:) keyEquivalent:@""];
-    restartItem.target = self;
-    restartItem.image = MakeSymbolBadgeMenuIcon(@"arrow.clockwise", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.20 green:0.65 blue:0.85 alpha:0.85], [NSColor whiteColor]);
-    StyleMenuItem(restartItem, kFont, NO);
-    [powerSub addItem:restartItem];
-
-    NSMenuItem *shutdownDialogItem = [[NSMenuItem alloc] initWithTitle:L(@"Shut Down (60-second countdown)") action:@selector(actionShutDownWithDialog:) keyEquivalent:@""];
-    shutdownDialogItem.target = self;
-    shutdownDialogItem.image = MakeSymbolBadgeMenuIcon(@"timer", kCanvas, 22.0, 11.0, [NSColor colorWithCalibratedRed:0.92 green:0.25 blue:0.25 alpha:0.85], [NSColor whiteColor]);
-    StyleMenuItem(shutdownDialogItem, kFont, NO);
-    [powerSub addItem:shutdownDialogItem];
-
-    powerOptionsItem.submenu = powerSub;
-    [startMenu addItem:powerOptionsItem];
-
-    // 5. SHUT DOWN (one click: shuts down immediately, no 60s countdown)
-    NSMenuItem *shutdownItem = [[NSMenuItem alloc] initWithTitle:L(@"Shut Down") action:@selector(actionShutDown:) keyEquivalent:@""];
-    shutdownItem.target = self;
-    shutdownItem.image = MakeSymbolBadgeMenuIcon(@"power", kCanvas, kBadge, 13.0, [NSColor colorWithCalibratedRed:0.92 green:0.25 blue:0.25 alpha:0.95], [NSColor whiteColor]);
-    [startMenu addItem:shutdownItem];
-
-    // Apply one font to all top-level items so they line up
-    for (NSMenuItem *it in startMenu.itemArray) {
-        if (!it.isSeparatorItem) {
-            StyleMenuItem(it, kFont, NO);
-        }
+- (void)toggleStartMenu {
+    if (!_startPanel) {
+        _startPanel = [[StartMenuPanel alloc] init];
     }
+    [self revealTemporarily];
+    [_startPanel toggleAboveView:_startButton onScreen:[self currentScreen]];
+}
 
-    NSRect startBtnFrame = _startButton.bounds;
-    NSPoint menuPoint = NSMakePoint(0, startBtnFrame.size.height + 6);
-    [startMenu popUpMenuPositioningItem:nil atLocation:menuPoint inView:_startButton];
+- (NSScreen *)currentScreen {
+    NSArray<NSScreen *> *screens = [NSScreen screens];
+    return (_screenIndex < (NSInteger)screens.count) ? screens[_screenIndex] : screens.firstObject;
 }
 
 - (void)selectStyleAction:(NSMenuItem *)sender {
@@ -2685,36 +1195,8 @@ static void SendSystemAppleEvent(OSType eventID) {
     [self openFolderAtPath:@"/Applications"];
 }
 
-- (void)openAppFinder:(id)sender {
-    [self openFolderAtPath:NSHomeDirectory()];
-}
-
-- (void)openDownloadsFolder:(id)sender {
-    [self openFolderAtPath:[@"~/Downloads" stringByExpandingTildeInPath]];
-}
-
 - (void)openSystemSettings:(id)sender {
     [self launchAppWithBundleIdentifier:@"com.apple.systempreferences" fallbackPath:@"/System/Applications/System Settings.app"];
-}
-
-- (void)openAppTerminal:(id)sender {
-    [self launchAppWithBundleIdentifier:@"com.apple.Terminal" fallbackPath:@"/System/Applications/Utilities/Terminal.app"];
-}
-
-- (void)openAppChrome:(id)sender {
-    [self launchAppWithBundleIdentifier:@"com.google.Chrome" fallbackPath:@"/Applications/Google Chrome.app"];
-}
-
-- (void)openAppSafari:(id)sender {
-    [self launchAppWithBundleIdentifier:@"com.apple.Safari" fallbackPath:@"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"];
-}
-
-- (void)openAppNotes:(id)sender {
-    [self launchAppWithBundleIdentifier:@"com.apple.Notes" fallbackPath:@"/System/Applications/Notes.app"];
-}
-
-- (void)openActivityMonitor:(id)sender {
-    [self launchAppWithBundleIdentifier:@"com.apple.ActivityMonitor" fallbackPath:@"/System/Applications/Utilities/Activity Monitor.app"];
 }
 
 - (void)toggleDockAutohide:(NSMenuItem *)sender {
@@ -2733,36 +1215,16 @@ static void SendSystemAppleEvent(OSType eventID) {
     [NSApp terminate:nil];
 }
 
-#pragma mark - System Power Actions (Windows Style)
+#pragma mark - System Power Actions
 
-- (void)actionLockScreen:(id)sender {
-    typedef int (*SACLockScreenImmediateFunc)(void);
-    SACLockScreenImmediateFunc func = (SACLockScreenImmediateFunc)dlsym(RTLD_DEFAULT, "SACLockScreenImmediate");
-    if (!func) {
-        void *handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
-        if (handle) {
-            func = (SACLockScreenImmediateFunc)dlsym(handle, "SACLockScreenImmediate");
-        }
-    }
-    if (func) {
-        func();
-    }
-}
+- (void)actionLockScreen:(id)sender { TLLockScreen(); }
+- (void)actionSleep:(id)sender { TLSleep(); }
+- (void)actionRestart:(id)sender { TLRestartAfterConfirming(); }
+- (void)actionShutDown:(id)sender { TLShutDownAfterConfirming(); }
+- (void)actionShutDownWithDialog:(id)sender { SendSystemAppleEvent(kAEShowShutdownDialog); }
 
-- (void)actionSleep:(id)sender {
-    SendSystemAppleEvent(kAESleep);
-}
-
-- (void)actionRestart:(id)sender {
-    SendSystemAppleEvent(kAERestart);
-}
-
-- (void)actionShutDown:(id)sender {
-    SendSystemAppleEvent(kAEShutDown);
-}
-
-- (void)actionShutDownWithDialog:(id)sender {
-    SendSystemAppleEvent(kAEShowShutdownDialog);
+- (void)openSettings:(id)sender {
+    [[SettingsWindowController sharedController] showWindow:nil];
 }
 
 @end

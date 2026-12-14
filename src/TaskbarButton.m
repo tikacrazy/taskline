@@ -1,6 +1,7 @@
 #import "TaskbarButton.h"
 #import "Localization.h"
 #import "WindowManager.h"
+#import "TasklineUI.h"
 
 @interface TaskbarButton () {
     NSImageView *_iconView;
@@ -157,6 +158,9 @@
     _titleLabel.stringValue = model.windowTitle ?: model.appName ?: @"";
     if (model.isPinnedPlaceholder) {
         self.toolTip = [NSString stringWithFormat:L(@"%@ (Pinned)"), model.appName];
+    } else if (model.windowCount > 1) {
+        _titleLabel.stringValue = [NSString stringWithFormat:@"%@ (%lu)", model.appName, (unsigned long)model.windowCount];
+        self.toolTip = [NSString stringWithFormat:L(@"%@ — %lu windows"), model.appName, (unsigned long)model.windowCount];
     } else {
         self.toolTip = [NSString stringWithFormat:@"%@\n%@", model.appName, model.windowTitle];
     }
@@ -227,10 +231,14 @@
             : MAX(16.0, bounds.size.width - 24.0);
         CGFloat indX = (bounds.size.width - indWidth) / 2.0;
         NSRect indicatorRect = NSMakeRect(indX, 0.0, indWidth, 3.0);
+        [self drawStackMarkIfNeededInBounds:bounds];
         [[NSColor colorWithCalibratedRed:0.25 green:0.75 blue:1.0 alpha:1.0] setFill];
         NSBezierPath *indPath = [NSBezierPath bezierPathWithRoundedRect:indicatorRect xRadius:1.5 yRadius:1.5];
         [indPath fill];
-    } else if (_isHovered) {
+    } else {
+        [self drawStackMarkIfNeededInBounds:bounds];
+    }
+    if (!_windowModel.isPinnedPlaceholder && !_windowModel.isFocused && _isHovered) {
         CGFloat indWidth = (_buttonStyle == TaskbarButtonStyleIconOnly || bounds.size.width <= 68.0)
             ? MAX(10.0, bounds.size.width - 28.0)
             : MAX(12.0, bounds.size.width - 28.0);
@@ -240,6 +248,14 @@
         NSBezierPath *indPath = [NSBezierPath bezierPathWithRoundedRect:indicatorRect xRadius:1.0 yRadius:1.0];
         [indPath fill];
     }
+}
+
+// A group of several windows gets a faint "stacked" edge on its right side.
+- (void)drawStackMarkIfNeededInBounds:(NSRect)bounds {
+    if (_windowModel.windowCount < 2) return;
+    [[NSColor colorWithWhite:1.0 alpha:0.28] setFill];
+    NSRect mark = NSMakeRect(NSMaxX(bounds) - 3.0, 10.0, 2.0, bounds.size.height - 20.0);
+    [[NSBezierPath bezierPathWithRoundedRect:mark xRadius:1.0 yRadius:1.0] fill];
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -293,40 +309,6 @@
     }
 }
 
-static inline NSImage *MakeButtonMenuBadgeIcon(NSString *symbolName, CGFloat canvasSize, CGFloat badgeSize, CGFloat pointSize, NSColor *bgColor, NSColor *tintColor) {
-    return [NSImage imageWithSize:NSMakeSize(canvasSize, canvasSize) flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-        CGFloat offset = (canvasSize - badgeSize) / 2.0;
-        NSRect badgeRect = NSMakeRect(offset, offset, badgeSize, badgeSize);
-        if (bgColor) {
-            [bgColor setFill];
-            NSBezierPath *bgPath = [NSBezierPath bezierPathWithRoundedRect:badgeRect xRadius:6.0 yRadius:6.0];
-            [bgPath fill];
-        }
-        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pointSize weight:NSFontWeightSemibold];
-        if (tintColor) {
-            cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:tintColor]];
-        }
-        NSImage *sym = [[NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
-        if (sym) {
-            NSSize symSize = sym.size;
-            NSRect symRect = NSMakeRect(offset + (badgeSize - symSize.width) / 2.0,
-                                        offset + (badgeSize - symSize.height) / 2.0,
-                                        symSize.width, symSize.height);
-            [sym drawInRect:symRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-        }
-        return YES;
-    }];
-}
-
-static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isBold) {
-    if (!item || !item.title) return;
-    NSFont *font = isBold ? [NSFont boldSystemFontOfSize:fontSize] : [NSFont systemFontOfSize:fontSize weight:NSFontWeightMedium];
-    item.attributedTitle = [[NSAttributedString alloc] initWithString:item.title attributes:@{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: [NSColor labelColor]
-    }];
-}
-
 - (void)rightMouseDown:(NSEvent *)event {
     if (_previewTimer) {
         [_previewTimer invalidate];
@@ -346,41 +328,56 @@ static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL 
         NSString *openTitle = [NSString stringWithFormat:L(@"Open %@"), appName];
         NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:openTitle action:@selector(menuOpenPinnedApp:) keyEquivalent:@""];
         openItem.target = self;
-        openItem.image = MakeButtonMenuBadgeIcon(@"arrow.up.forward.app", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.20 green:0.55 blue:0.95 alpha:0.90], [NSColor whiteColor]);
-        StyleButtonMenuItem(openItem, kFont, NO);
+        openItem.image = MakeSymbolBadgeMenuIcon(@"arrow.up.forward.app", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.20 green:0.55 blue:0.95 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(openItem, kFont, NO);
         [menu addItem:openItem];
 
         [menu addItem:[NSMenuItem separatorItem]];
 
         NSMenuItem *unpinItem = [[NSMenuItem alloc] initWithTitle:L(@"Unpin from Taskbar") action:@selector(menuUnpinApp:) keyEquivalent:@""];
         unpinItem.target = self;
-        unpinItem.image = MakeButtonMenuBadgeIcon(@"pin.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.55 blue:0.62 alpha:0.90], [NSColor whiteColor]);
-        StyleButtonMenuItem(unpinItem, kFont, NO);
+        unpinItem.image = MakeSymbolBadgeMenuIcon(@"pin.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.55 blue:0.62 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(unpinItem, kFont, NO);
         [menu addItem:unpinItem];
 
         [NSMenu popUpContextMenu:menu withEvent:event forView:self];
         return;
     }
 
+    // 0. A group lists its windows first
+    if (_windowModel.groupedWindows.count > 1) {
+        for (WindowModel *member in _windowModel.groupedWindows) {
+            NSString *title = member.windowTitle.length > 0 ? member.windowTitle : member.appName;
+            if (title.length > 60) title = [[title substringToIndex:57] stringByAppendingString:@"…"];
+            NSMenuItem *wItem = [[NSMenuItem alloc] initWithTitle:title action:@selector(menuFocusMember:) keyEquivalent:@""];
+            wItem.target = self;
+            wItem.representedObject = member;
+            wItem.state = member.isFocused ? NSControlStateValueOn : NSControlStateValueOff;
+            StyleMenuItem(wItem, kFont, NO);
+            [menu addItem:wItem];
+        }
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
+
     // 1. Switch to window
     NSMenuItem *focusItem = [[NSMenuItem alloc] initWithTitle:L(@"Switch to Window") action:@selector(menuFocus:) keyEquivalent:@""];
     focusItem.target = self;
-    focusItem.image = MakeButtonMenuBadgeIcon(@"macwindow.on.rectangle", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.20 green:0.55 blue:0.95 alpha:0.90], [NSColor whiteColor]);
-    StyleButtonMenuItem(focusItem, kFont, NO);
+    focusItem.image = MakeSymbolBadgeMenuIcon(@"macwindow.on.rectangle", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.20 green:0.55 blue:0.95 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(focusItem, kFont, NO);
     [menu addItem:focusItem];
 
     // 2. Minimize
     NSMenuItem *minItem = [[NSMenuItem alloc] initWithTitle:L(@"Minimize") action:@selector(menuMinimize:) keyEquivalent:@""];
     minItem.target = self;
-    minItem.image = MakeButtonMenuBadgeIcon(@"minus", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.95 green:0.65 blue:0.20 alpha:0.90], [NSColor whiteColor]);
-    StyleButtonMenuItem(minItem, kFont, NO);
+    minItem.image = MakeSymbolBadgeMenuIcon(@"minus", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.95 green:0.65 blue:0.20 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(minItem, kFont, NO);
     [menu addItem:minItem];
 
     // 3. Close window
     NSMenuItem *closeItem = [[NSMenuItem alloc] initWithTitle:L(@"Close Window") action:@selector(menuClose:) keyEquivalent:@""];
     closeItem.target = self;
-    closeItem.image = MakeButtonMenuBadgeIcon(@"xmark", kCanvas, kBadge, 11.5, [NSColor colorWithCalibratedRed:0.92 green:0.32 blue:0.32 alpha:0.90], [NSColor whiteColor]);
-    StyleButtonMenuItem(closeItem, kFont, NO);
+    closeItem.image = MakeSymbolBadgeMenuIcon(@"xmark", kCanvas, kBadge, 11.5, [NSColor colorWithCalibratedRed:0.92 green:0.32 blue:0.32 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(closeItem, kFont, NO);
     [menu addItem:closeItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
@@ -390,14 +387,14 @@ static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL 
     if (isPinned) {
         NSMenuItem *unpinItem = [[NSMenuItem alloc] initWithTitle:L(@"Unpin from Taskbar") action:@selector(menuUnpinApp:) keyEquivalent:@""];
         unpinItem.target = self;
-        unpinItem.image = MakeButtonMenuBadgeIcon(@"pin.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.55 blue:0.62 alpha:0.90], [NSColor whiteColor]);
-        StyleButtonMenuItem(unpinItem, kFont, NO);
+        unpinItem.image = MakeSymbolBadgeMenuIcon(@"pin.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.55 blue:0.62 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(unpinItem, kFont, NO);
         [menu addItem:unpinItem];
     } else {
         NSMenuItem *pinItem = [[NSMenuItem alloc] initWithTitle:L(@"Pin to Taskbar") action:@selector(menuPinApp:) keyEquivalent:@""];
         pinItem.target = self;
-        pinItem.image = MakeButtonMenuBadgeIcon(@"pin.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.35 green:0.45 blue:0.95 alpha:0.90], [NSColor whiteColor]);
-        StyleButtonMenuItem(pinItem, kFont, NO);
+        pinItem.image = MakeSymbolBadgeMenuIcon(@"pin.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.35 green:0.45 blue:0.95 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(pinItem, kFont, NO);
         [menu addItem:pinItem];
     }
 
@@ -406,8 +403,8 @@ static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL 
     // 5. Hide in the System Tray
     NSMenuItem *hideAppItem = [[NSMenuItem alloc] initWithTitle:L(@"Hide in System Tray") action:@selector(menuHideApp:) keyEquivalent:@""];
     hideAppItem.target = self;
-    hideAppItem.image = MakeButtonMenuBadgeIcon(@"tray.and.arrow.down.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.58 green:0.35 blue:0.85 alpha:0.90], [NSColor whiteColor]);
-    StyleButtonMenuItem(hideAppItem, kFont, NO);
+    hideAppItem.image = MakeSymbolBadgeMenuIcon(@"tray.and.arrow.down.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.58 green:0.35 blue:0.85 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(hideAppItem, kFont, NO);
     [menu addItem:hideAppItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
@@ -417,8 +414,8 @@ static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL 
     NSString *quitTitle = [NSString stringWithFormat:L(@"Quit %@"), appName];
     NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:quitTitle action:@selector(menuQuitApp:) keyEquivalent:@""];
     quitItem.target = self;
-    quitItem.image = MakeButtonMenuBadgeIcon(@"power", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.92 green:0.25 blue:0.25 alpha:0.95], [NSColor whiteColor]);
-    StyleButtonMenuItem(quitItem, kFont, NO);
+    quitItem.image = MakeSymbolBadgeMenuIcon(@"power", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.92 green:0.25 blue:0.25 alpha:0.95], [NSColor whiteColor]);
+    StyleMenuItem(quitItem, kFont, NO);
     [menu addItem:quitItem];
 
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
@@ -454,6 +451,10 @@ static inline void StyleButtonMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL 
 
 - (void)menuFocus:(id)sender {
     [[WindowManager sharedManager] focusWindow:_windowModel];
+}
+
+- (void)menuFocusMember:(NSMenuItem *)sender {
+    [[WindowManager sharedManager] focusWindow:sender.representedObject];
 }
 
 - (void)menuMinimize:(id)sender {

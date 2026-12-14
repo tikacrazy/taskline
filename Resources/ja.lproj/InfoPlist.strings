@@ -1,0 +1,2 @@
+"NSAccessibilityUsageDescription" = "Taskline はアクセシビリティを使って、開いているウインドウを一覧表示し、個別に前面に出したり、しまったり、閉じたりします。";
+"NSAppleEventsUsageDescription" = "「ゴミ箱を空にする」を選んだときに、Taskline は Finder にゴミ箱を空にするよう依頼します。";
