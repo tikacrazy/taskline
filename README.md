@@ -5,6 +5,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>⬇️ Download</b></a> ·
+  <a href="https://tikacrazy.github.io/taskline/">🌐 Website</a> ·
   <a href="../../issues">🐛 Report a bug</a> ·
   <a href="../../issues">💡 Request a feature</a>
 </p>
@@ -63,6 +64,14 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views. It reac
    xattr -dr com.apple.quarantine /Applications/Taskline.app
    ```
 4. When asked, turn on Taskline in **System Settings → Privacy & Security → Accessibility**. Your windows appear on the taskbar right away.
+
+### Homebrew
+
+```bash
+brew tap tikacrazy/tap
+brew trust tikacrazy/tap        # newer Homebrew versions ask you to trust third-party taps once
+brew install --cask taskline
+```
 
 ### Build from source
 
