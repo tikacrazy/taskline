@@ -16,10 +16,7 @@
   <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT license" />
 </p>
 
-<!-- SCREENSHOT PLACEHOLDER: save a screenshot or short GIF of the taskbar as docs/screenshot.png,
-     then remove these comment markers so the image shows up.
-<p align="center"><img src="docs/screenshot.png" width="760" alt="Taskline screenshot" /></p>
--->
+<p align="center"><img src="docs/screenshot.png" width="760" alt="Taskline taskbar: Start button, one button per window, system tray and Trash" /></p>
 
 ## Why Taskline?
 
