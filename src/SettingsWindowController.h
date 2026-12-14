@@ -8,4 +8,5 @@
 /// Runs when the user clicks "Check Now".
 @property (nonatomic, copy) void (^onCheckForUpdates)(void);
 
+- (void)refresh;
 @end

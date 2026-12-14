@@ -976,11 +976,16 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
 
 - (void)toggleShowDesktop {
     if (!_isDesktopShown) {
+        // Bring Finder forward first: macOS often ignores a request to hide the frontmost app.
+        NSRunningApplication *finder = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"].firstObject;
+        [finder activateWithOptions:0];
+
         NSMutableArray<NSRunningApplication *> *appsToHide = [NSMutableArray array];
         pid_t myPid = [NSRunningApplication currentApplication].processIdentifier;
         for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
             if (app.activationPolicy == NSApplicationActivationPolicyRegular &&
                 app.processIdentifier != myPid &&
+                app != finder &&
                 !app.isHidden) {
                 [appsToHide addObject:app];
                 [app hide];
@@ -989,16 +994,26 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
         _desktopHiddenApps = appsToHide;
         _isDesktopShown = YES;
 
-        // Activate Finder to reveal a clean desktop
-        NSArray *finderApps = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];
-        if (finderApps.count > 0) {
-            [finderApps.firstObject activateWithOptions:0];
-        }
+        // Retry apps that were still in front when asked to hide.
+        NSArray<NSRunningApplication *> *hidden = [appsToHide copy];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!self->_isDesktopShown) return;
+            for (NSRunningApplication *app in hidden) {
+                if (app.isTerminated || app.isHidden) continue;
+                // The frontmost app may ignore -hide; the Accessibility "hidden" attribute still works.
+                AXUIElementRef axApp = AXUIElementCreateApplication(app.processIdentifier);
+                AXUIElementSetAttributeValue(axApp, kAXHiddenAttribute, kCFBooleanTrue);
+                CFRelease(axApp);
+            }
+        });
     } else {
         // Restore every window that was hidden
         for (NSRunningApplication *app in _desktopHiddenApps) {
             if (!app.isTerminated) {
                 [app unhide];
+                AXUIElementRef axApp = AXUIElementCreateApplication(app.processIdentifier);
+                AXUIElementSetAttributeValue(axApp, kAXHiddenAttribute, kCFBooleanFalse);
+                CFRelease(axApp);
             }
         }
         [_desktopHiddenApps removeAllObjects];

@@ -17,7 +17,6 @@
 "Automatically Hide the Taskbar" = "自动隐藏任务栏";
 "Automatically hide the taskbar" = "自动隐藏任务栏";
 "Button Style" = "按钮样式";
-"Button style:" = "按钮样式：";
 "Cancel" = "取消";
 "Check for updates automatically" = "自动检查更新";
 "Check for Updates…" = "检查更新…";
@@ -109,5 +108,10 @@
 "You have the latest version (%@)." = "你使用的是最新版本（%@）。";
 "You have version %@. Download the new version from GitHub, then replace the app in your Applications folder." = "你的版本为 %@。请从 GitHub 下载新版本，然后替换“应用程序”文件夹中的 App。";
 "Your Start menu items will be replaced with the default ones." = "开始菜单中的项目将替换为默认项目。";
-"⌃⌥1 … ⌃⌥9   Switch to taskbar button 1 to 9\n⌃⌥S   Open the Start menu\n⌃⌥D   Show the desktop\n⌃⌥T   Show or hide the taskbar" = "⌃⌥1 … ⌃⌥9   切换到任务栏按钮 1 至 9\n⌃⌥S   打开开始菜单\n⌃⌥D   显示桌面\n⌃⌥T   显示或隐藏任务栏";
 "⚠️ Accessibility permission required: click here to open Settings and turn on Taskline" = "⚠️ 需要辅助功能权限：点按此处打开设置并为 Taskline 打开权限";
+"Version %@" = "版本 %@";
+"A Windows-style taskbar for macOS" = "适用于 macOS 的 Windows 风格任务栏";
+"Switch to taskbar button 1 to 9" = "切换到任务栏按钮 1 至 9";
+"Open the Start menu" = "打开开始菜单";
+"Show the desktop" = "显示桌面";
+"Show or hide the taskbar" = "显示或隐藏任务栏";

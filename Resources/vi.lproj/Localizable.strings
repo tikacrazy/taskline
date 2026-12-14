@@ -17,7 +17,6 @@
 "Automatically Hide the Taskbar" = "Tự động ẩn Taskbar";
 "Automatically hide the taskbar" = "Tự động ẩn taskbar";
 "Button Style" = "Kiểu nút Taskbar";
-"Button style:" = "Kiểu nút:";
 "Cancel" = "Huỷ";
 "Check for updates automatically" = "Tự động kiểm tra cập nhật";
 "Check for Updates…" = "Kiểm tra cập nhật…";
@@ -109,5 +108,10 @@
 "You have the latest version (%@)." = "Bạn đang dùng bản mới nhất (%@).";
 "You have version %@. Download the new version from GitHub, then replace the app in your Applications folder." = "Bạn đang dùng bản %@. Hãy tải bản mới trên GitHub rồi thay app trong thư mục Ứng dụng.";
 "Your Start menu items will be replaced with the default ones." = "Các mục trong menu Start sẽ được thay bằng mục mặc định.";
-"⌃⌥1 … ⌃⌥9   Switch to taskbar button 1 to 9\n⌃⌥S   Open the Start menu\n⌃⌥D   Show the desktop\n⌃⌥T   Show or hide the taskbar" = "⌃⌥1 … ⌃⌥9   Chuyển tới nút 1 đến 9 trên taskbar\n⌃⌥S   Mở menu Start\n⌃⌥D   Hiện màn hình nền\n⌃⌥T   Ẩn hoặc hiện taskbar";
 "⚠️ Accessibility permission required: click here to open Settings and turn on Taskline" = "⚠️ Cần quyền Trợ năng: Bấm vào đây để mở Cài đặt và BẬT công tắc cho Taskline";
+"Version %@" = "Phiên bản %@";
+"A Windows-style taskbar for macOS" = "Taskbar kiểu Windows cho macOS";
+"Switch to taskbar button 1 to 9" = "Chuyển tới nút 1 đến 9 trên taskbar";
+"Open the Start menu" = "Mở menu Start";
+"Show the desktop" = "Hiện màn hình nền";
+"Show or hide the taskbar" = "Ẩn hoặc hiện taskbar";

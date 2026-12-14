@@ -17,7 +17,6 @@
 "Automatically Hide the Taskbar" = "Masquer automatiquement la barre des tâches";
 "Automatically hide the taskbar" = "Masquer automatiquement la barre des tâches";
 "Button Style" = "Style des boutons";
-"Button style:" = "Style des boutons :";
 "Cancel" = "Annuler";
 "Check for updates automatically" = "Rechercher les mises à jour automatiquement";
 "Check for Updates…" = "Rechercher des mises à jour…";
@@ -109,5 +108,10 @@
 "You have the latest version (%@)." = "Vous avez la dernière version (%@).";
 "You have version %@. Download the new version from GitHub, then replace the app in your Applications folder." = "Vous avez la version %@. Téléchargez la nouvelle version sur GitHub, puis remplacez l’app dans votre dossier Applications.";
 "Your Start menu items will be replaced with the default ones." = "Les éléments du menu Démarrer seront remplacés par ceux par défaut.";
-"⌃⌥1 … ⌃⌥9   Switch to taskbar button 1 to 9\n⌃⌥S   Open the Start menu\n⌃⌥D   Show the desktop\n⌃⌥T   Show or hide the taskbar" = "⌃⌥1 … ⌃⌥9   Aller aux boutons 1 à 9 de la barre des tâches\n⌃⌥S   Ouvrir le menu Démarrer\n⌃⌥D   Afficher le bureau\n⌃⌥T   Afficher ou masquer la barre des tâches";
 "⚠️ Accessibility permission required: click here to open Settings and turn on Taskline" = "⚠️ Autorisation d’accessibilité requise : cliquez ici pour ouvrir les Réglages et activer Taskline";
+"Version %@" = "Version %@";
+"A Windows-style taskbar for macOS" = "Une barre des tâches façon Windows pour macOS";
+"Switch to taskbar button 1 to 9" = "Aller aux boutons 1 à 9 de la barre des tâches";
+"Open the Start menu" = "Ouvrir le menu Démarrer";
+"Show the desktop" = "Afficher le bureau";
+"Show or hide the taskbar" = "Afficher ou masquer la barre des tâches";

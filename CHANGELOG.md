@@ -6,6 +6,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+- Redesigned Settings window in the style of macOS System Settings: grouped cards, switches and keycap-style shortcuts.
+
+### Fixed
+- Show Desktop (⌃⌥D and the Show Desktop button) now also hides the app that is in front, and brings it back afterwards.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

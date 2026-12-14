@@ -17,7 +17,6 @@
 "Automatically Hide the Taskbar" = "タスクバーを自動的に隠す";
 "Automatically hide the taskbar" = "タスクバーを自動的に隠す";
 "Button Style" = "ボタンのスタイル";
-"Button style:" = "ボタンのスタイル：";
 "Cancel" = "キャンセル";
 "Check for updates automatically" = "アップデートを自動的に確認";
 "Check for Updates…" = "アップデートを確認…";
@@ -109,5 +108,10 @@
 "You have the latest version (%@)." = "最新バージョン（%@）を使用しています。";
 "You have version %@. Download the new version from GitHub, then replace the app in your Applications folder." = "現在のバージョンは %@ です。GitHub から新しいバージョンをダウンロードし、アプリケーションフォルダ内のアプリを置き換えてください。";
 "Your Start menu items will be replaced with the default ones." = "スタートメニューの項目がデフォルトのものに置き換えられます。";
-"⌃⌥1 … ⌃⌥9   Switch to taskbar button 1 to 9\n⌃⌥S   Open the Start menu\n⌃⌥D   Show the desktop\n⌃⌥T   Show or hide the taskbar" = "⌃⌥1 … ⌃⌥9   タスクバーのボタン1〜9に切り替える\n⌃⌥S   スタートメニューを開く\n⌃⌥D   デスクトップを表示\n⌃⌥T   タスクバーを表示／非表示";
 "⚠️ Accessibility permission required: click here to open Settings and turn on Taskline" = "⚠️ アクセシビリティの許可が必要です：ここをクリックして設定を開き、Taskline をオンにしてください";
+"Version %@" = "バージョン %@";
+"A Windows-style taskbar for macOS" = "macOS 用の Windows 風タスクバー";
+"Switch to taskbar button 1 to 9" = "タスクバーのボタン1〜9に切り替える";
+"Open the Start menu" = "スタートメニューを開く";
+"Show the desktop" = "デスクトップを表示";
+"Show or hide the taskbar" = "タスクバーを表示／非表示";

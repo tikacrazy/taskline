@@ -3,20 +3,21 @@
 #import "TasklineUI.h"
 #import "WindowManager.h"
 #import "Localization.h"
+#import "SettingsKit.h"
 
 @interface SettingsWindowController () <NSWindowDelegate>
 @end
 
 @implementation SettingsWindowController {
-    NSButton *_launchAtLogin;
-    NSButton *_checkUpdates;
+    NSSwitch *_launchAtLogin;
+    NSSwitch *_checkUpdates;
     NSPopUpButton *_buttonStyle;
-    NSButton *_groupWindows;
-    NSButton *_autoHideTaskbar;
-    NSButton *_shortcuts;
-    NSButton *_dockAutohide;
-    NSButton *_dockHover;
-    NSButton *_restoreDock;
+    NSSwitch *_groupWindows;
+    NSSwitch *_autoHideTaskbar;
+    NSSwitch *_shortcuts;
+    NSSwitch *_dockAutohide;
+    NSSwitch *_dockHover;
+    NSSwitch *_restoreDock;
 }
 
 + (instancetype)sharedController {
@@ -27,11 +28,14 @@
 }
 
 - (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 600)
-                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 600)
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
     window.title = L(@"Taskline Settings");
+    window.titlebarAppearsTransparent = YES;
+    window.titleVisibility = NSWindowTitleHidden;
+    window.movableByWindowBackground = YES;
     window.releasedWhenClosed = NO;
     self = [super initWithWindow:window];
     if (self) {
@@ -41,88 +45,79 @@
     return self;
 }
 
-- (NSButton *)checkbox:(NSString *)title action:(SEL)action {
-    NSButton *b = [NSButton checkboxWithTitle:title target:self action:action];
-    return b;
+- (NSSwitch *)switchFor:(SEL)action {
+    return [SettingsKit switchWithTarget:self action:action];
 }
 
-- (NSTextField *)sectionLabel:(NSString *)title {
-    NSTextField *l = [NSTextField labelWithString:title];
-    l.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-    return l;
-}
-
-- (NSTextField *)noteLabel:(NSString *)text {
-    NSTextField *l = [NSTextField wrappingLabelWithString:text];
-    l.font = [NSFont systemFontOfSize:11];
-    l.textColor = [NSColor secondaryLabelColor];
-    [l.widthAnchor constraintEqualToConstant:420].active = YES;
-    return l;
-}
-
-- (NSView *)indented:(NSView *)view {
-    NSStackView *row = [NSStackView stackViewWithViews:@[view]];
-    row.edgeInsets = NSEdgeInsetsMake(0, 20, 0, 0);
-    return row;
+- (NSView *)shortcutRow:(NSString *)title keys:(NSArray<NSString *> *)keys {
+    return [SettingsKit rowWithTitle:title subtitle:nil control:[SettingsKit keycaps:keys]];
 }
 
 - (void)buildUI {
-    _launchAtLogin = [self checkbox:L(@"Launch at login") action:@selector(toggleLaunchAtLogin:)];
-    _checkUpdates = [self checkbox:L(@"Check for updates automatically") action:@selector(toggleUpdates:)];
+    NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+
+    _launchAtLogin = [self switchFor:@selector(toggleLaunchAtLogin:)];
+    _checkUpdates = [self switchFor:@selector(toggleUpdates:)];
     NSButton *checkNow = [NSButton buttonWithTitle:L(@"Check Now") target:self action:@selector(checkNow:)];
-    checkNow.controlSize = NSControlSizeSmall;
-    NSStackView *updatesRow = [NSStackView stackViewWithViews:@[_checkUpdates, checkNow]];
 
     _buttonStyle = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_buttonStyle addItemsWithTitles:@[L(@"Large Icons Only"), L(@"Icons with Short Titles")]];
     _buttonStyle.target = self;
     _buttonStyle.action = @selector(changeButtonStyle:);
-    NSStackView *styleRow = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:L(@"Button style:")], _buttonStyle]];
+    _groupWindows = [self switchFor:@selector(toggleGroup:)];
+    _autoHideTaskbar = [self switchFor:@selector(toggleAutoHide:)];
 
-    _groupWindows = [self checkbox:L(@"Group windows of the same app into one button") action:@selector(toggleGroup:)];
-    _autoHideTaskbar = [self checkbox:L(@"Automatically hide the taskbar") action:@selector(toggleAutoHide:)];
+    _shortcuts = [self switchFor:@selector(toggleShortcuts:)];
 
-    _shortcuts = [self checkbox:L(@"Enable keyboard shortcuts") action:@selector(toggleShortcuts:)];
-    NSTextField *shortcutList = [self noteLabel:
-        L(@"⌃⌥1 … ⌃⌥9   Switch to taskbar button 1 to 9\n⌃⌥S   Open the Start menu\n⌃⌥D   Show the desktop\n⌃⌥T   Show or hide the taskbar")];
-    shortcutList.font = [NSFont monospacedDigitSystemFontOfSize:11.5 weight:NSFontWeightRegular];
-
-    _dockAutohide = [self checkbox:L(@"Automatically hide the Dock") action:@selector(toggleDockAutohide:)];
-    _dockHover = [self checkbox:L(@"Keep the Dock from appearing on hover") action:@selector(toggleDockHover:)];
-    _restoreDock = [self checkbox:L(@"Restore the Dock when Taskline quits") action:@selector(toggleRestoreDock:)];
-    NSTextField *dockNote = [self noteLabel:L(@"When you quit Taskline, the Dock goes back to how it was before Taskline changed it. It is hidden again the next time Taskline starts.")];
+    _dockAutohide = [self switchFor:@selector(toggleDockAutohide:)];
+    _dockHover = [self switchFor:@selector(toggleDockHover:)];
+    _restoreDock = [self switchFor:@selector(toggleRestoreDock:)];
 
     NSButton *resetStart = [NSButton buttonWithTitle:L(@"Reset Start Menu") target:self action:@selector(resetStartMenu:)];
-    NSTextField *startNote = [self noteLabel:L(@"Right-click items in the Start menu to add, remove or move them.")];
 
     NSArray<NSView *> *views = @[
-        [self sectionLabel:L(@"General")], [self indented:_launchAtLogin], [self indented:updatesRow],
-        [self sectionLabel:L(@"Taskbar")], [self indented:styleRow], [self indented:_groupWindows], [self indented:_autoHideTaskbar],
-        [self sectionLabel:L(@"Keyboard Shortcuts")], [self indented:_shortcuts], [self indented:shortcutList],
-        [self sectionLabel:L(@"Dock")], [self indented:_dockAutohide], [self indented:_dockHover], [self indented:_restoreDock], [self indented:dockNote],
-        [self sectionLabel:L(@"Start Menu")], [self indented:resetStart], [self indented:startNote],
-    ];
-    NSStackView *stack = [NSStackView stackViewWithViews:views];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.alignment = NSLayoutAttributeLeading;
-    stack.spacing = 8;
-    stack.edgeInsets = NSEdgeInsetsMake(20, 24, 24, 24);
-    for (NSView *v in views) {
-        if ([v isKindOfClass:[NSTextField class]]) [stack setCustomSpacing:6 afterView:v];
-    }
-    for (NSUInteger i = 1; i < views.count; i++) {
-        if ([views[i] isKindOfClass:[NSTextField class]]) [stack setCustomSpacing:18 afterView:views[i - 1]];
-    }
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [SettingsKit headerWithTitle:@"Taskline" subtitle:L(@"A Windows-style taskbar for macOS")],
 
-    NSView *content = self.window.contentView;
-    [content addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [stack.topAnchor constraintEqualToAnchor:content.topAnchor],
-    ]];
-    [self.window setContentSize:stack.fittingSize];
+        [SettingsKit sectionTitle:L(@"General") symbol:@"gearshape.fill" color:[NSColor systemGrayColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Launch at login") subtitle:nil control:_launchAtLogin],
+            [SettingsKit rowWithTitle:L(@"Check for updates automatically") subtitle:nil control:_checkUpdates],
+            [SettingsKit rowWithTitle:[NSString stringWithFormat:L(@"Version %@"), version] subtitle:nil control:checkNow],
+        ]],
+
+        [SettingsKit sectionTitle:L(@"Taskbar") symbol:@"menubar.dock.rectangle" color:[NSColor systemBlueColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Button Style") subtitle:nil control:_buttonStyle],
+            [SettingsKit rowWithTitle:L(@"Group windows of the same app into one button") subtitle:nil control:_groupWindows],
+            [SettingsKit rowWithTitle:L(@"Automatically hide the taskbar") subtitle:nil control:_autoHideTaskbar],
+        ]],
+
+        [SettingsKit sectionTitle:L(@"Keyboard Shortcuts") symbol:@"keyboard.fill" color:[NSColor systemPurpleColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Enable keyboard shortcuts") subtitle:nil control:_shortcuts],
+            [self shortcutRow:L(@"Switch to taskbar button 1 to 9") keys:@[@"⌃", @"⌥", @"1 … 9"]],
+            [self shortcutRow:L(@"Open the Start menu") keys:@[@"⌃", @"⌥", @"S"]],
+            [self shortcutRow:L(@"Show the desktop") keys:@[@"⌃", @"⌥", @"D"]],
+            [self shortcutRow:L(@"Show or hide the taskbar") keys:@[@"⌃", @"⌥", @"T"]],
+        ]],
+
+        [SettingsKit sectionTitle:L(@"Dock") symbol:@"dock.rectangle" color:[NSColor systemTealColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Automatically hide the Dock") subtitle:nil control:_dockAutohide],
+            [SettingsKit rowWithTitle:L(@"Keep the Dock from appearing on hover") subtitle:nil control:_dockHover],
+            [SettingsKit rowWithTitle:L(@"Restore the Dock when Taskline quits")
+                             subtitle:L(@"When you quit Taskline, the Dock goes back to how it was before Taskline changed it. It is hidden again the next time Taskline starts.")
+                              control:_restoreDock],
+        ]],
+
+        [SettingsKit sectionTitle:L(@"Start Menu") symbol:@"square.grid.2x2.fill" color:[NSColor systemOrangeColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Right-click items in the Start menu to add, remove or move them.")
+                             subtitle:nil
+                              control:resetStart],
+        ]],
+    ];
+    [SettingsKit installForm:[SettingsKit formWithViews:views width:560] inWindow:self.window];
 }
 
 - (void)refresh {
@@ -151,15 +146,15 @@
 
 #pragma mark Actions
 
-- (void)toggleLaunchAtLogin:(NSButton *)sender { [WindowManager setLaunchAtStartupEnabled:sender.state == NSControlStateValueOn]; [self refresh]; }
-- (void)toggleUpdates:(NSButton *)sender { TasklinePrefs.checkForUpdatesAutomatically = sender.state == NSControlStateValueOn; }
+- (void)toggleLaunchAtLogin:(NSSwitch *)sender { [WindowManager setLaunchAtStartupEnabled:sender.state == NSControlStateValueOn]; [self refresh]; }
+- (void)toggleUpdates:(NSSwitch *)sender { TasklinePrefs.checkForUpdatesAutomatically = sender.state == NSControlStateValueOn; }
 - (void)checkNow:(id)sender { if (self.onCheckForUpdates) self.onCheckForUpdates(); }
-- (void)toggleGroup:(NSButton *)sender { TasklinePrefs.groupWindowsByApp = sender.state == NSControlStateValueOn; }
-- (void)toggleAutoHide:(NSButton *)sender { TasklinePrefs.autoHideTaskbar = sender.state == NSControlStateValueOn; }
-- (void)toggleShortcuts:(NSButton *)sender { TasklinePrefs.keyboardShortcutsEnabled = sender.state == NSControlStateValueOn; }
-- (void)toggleRestoreDock:(NSButton *)sender { TasklinePrefs.restoreDockOnQuit = sender.state == NSControlStateValueOn; }
-- (void)toggleDockAutohide:(NSButton *)sender { [WindowManager setDockAutohideEnabled:sender.state == NSControlStateValueOn]; }
-- (void)toggleDockHover:(NSButton *)sender { [WindowManager setDockHoverDisabled:sender.state == NSControlStateValueOn]; [self refresh]; }
+- (void)toggleGroup:(NSSwitch *)sender { TasklinePrefs.groupWindowsByApp = sender.state == NSControlStateValueOn; }
+- (void)toggleAutoHide:(NSSwitch *)sender { TasklinePrefs.autoHideTaskbar = sender.state == NSControlStateValueOn; }
+- (void)toggleShortcuts:(NSSwitch *)sender { TasklinePrefs.keyboardShortcutsEnabled = sender.state == NSControlStateValueOn; }
+- (void)toggleRestoreDock:(NSSwitch *)sender { TasklinePrefs.restoreDockOnQuit = sender.state == NSControlStateValueOn; }
+- (void)toggleDockAutohide:(NSSwitch *)sender { [WindowManager setDockAutohideEnabled:sender.state == NSControlStateValueOn]; }
+- (void)toggleDockHover:(NSSwitch *)sender { [WindowManager setDockHoverDisabled:sender.state == NSControlStateValueOn]; [self refresh]; }
 
 - (void)changeButtonStyle:(NSPopUpButton *)sender {
     TaskbarButtonStyle style = sender.indexOfSelectedItem == 0 ? TaskbarButtonStyleIconOnly : TaskbarButtonStyleShortTitle;
