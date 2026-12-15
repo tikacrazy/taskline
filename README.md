@@ -63,6 +63,7 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views. It reac
    ```bash
    xattr -dr com.apple.quarantine /Applications/Taskline.app
    ```
+   Stuck? The [step-by-step guide](https://github.com/tikacrazy/tikacrazy/blob/main/help/install-mac-apps.md) ([Tiếng Việt](https://github.com/tikacrazy/tikacrazy/blob/main/help/install-mac-apps.vi.md)) explains every message macOS shows, and why it may ask for your password.
 4. When asked, turn on Taskline in **System Settings → Privacy & Security → Accessibility**. Your windows appear on the taskbar right away.
 
 ### Homebrew
