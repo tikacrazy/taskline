@@ -58,8 +58,9 @@ if [[ "$PUBLISH" != "--publish" ]]; then
     exit 0
 fi
 
-git push
-git push origin "v$VERSION"
+# Uses the GitHub CLI's login, so the push goes to the same account as `gh release`.
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "v$VERSION"
 NOTES="$(mktemp)"
 awk "/^## \\[${VERSION}\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > "$NOTES"
 gh release create "v$VERSION" "$ZIP" --title "Taskline $VERSION" --notes-file "$NOTES"
