@@ -312,6 +312,10 @@ static NSColor *CardBorderColor(void) {
     CGFloat full = fit.height + titleBar;
     CGFloat height = MIN(full, MIN(maxHeight, 680));
     window.styleMask |= NSWindowStyleMaskResizable;
+    // A settings window only needs the close button: minimize and zoom would do nothing useful.
+    [window standardWindowButton:NSWindowMiniaturizeButton].hidden = YES;
+    [window standardWindowButton:NSWindowZoomButton].hidden = YES;
+    window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenNone;
     window.contentMinSize = NSMakeSize(fit.width, MIN(300, full));
     window.contentMaxSize = NSMakeSize(fit.width, full);
     [window setContentSize:NSMakeSize(fit.width, height)];
