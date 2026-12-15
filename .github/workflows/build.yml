@@ -4,15 +4,25 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Docs-only changes don't need a Mac build (tag pushes always build).
+    paths-ignore: ["docs/**", "**.md", "LICENSE", ".github/ISSUE_TEMPLATE/**"]
   pull_request:
+    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# A release pushes main and its tag together. Both point at the same commit, so only the
+# newest build of a commit runs (the tag's), instead of two Mac builds waiting for runners.
+concurrency:
+  group: build-${{ github.sha }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
