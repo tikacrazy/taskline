@@ -152,7 +152,7 @@ build.sh, Makefile    Build without Xcode
 
 Issues and pull requests are welcome. The non-English translations other than Vietnamese were machine-assisted, so corrections from native speakers are very welcome. To add a language, copy `Resources/vi.lproj` to `Resources/<code>.lproj`, translate the strings and add the code to `CFBundleLocalizations` in `Info.plist`.
 
-To release a new version, add a section to `CHANGELOG.md` and run `scripts/release.sh 1.2.0`, then push the commit and tag. GitHub Actions builds the app and publishes the release.
+To release a new version, add a section to `CHANGELOG.md` and run `scripts/release.sh 1.2.0 --publish`. It builds the app on your Mac, then pushes and creates the GitHub release (with the [GitHub CLI](https://cli.github.com)).
 
 ## 🧠 How it was built
 
