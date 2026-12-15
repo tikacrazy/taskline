@@ -6,6 +6,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Changed
+- The Settings window scrolls when it is taller than the screen allows, and can be resized.
+
 ## [1.1.2] - 2026-12-15
 
 ### Added

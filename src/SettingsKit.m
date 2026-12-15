@@ -65,6 +65,14 @@ static NSColor *CardBorderColor(void) {
 }
 @end
 
+/// A view whose content starts at the top, for scroll views.
+@interface SettingsKitFlippedView : NSView
+@end
+
+@implementation SettingsKitFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
+
 @implementation SettingsKit
 
 + (NSView *)headerWithTitle:(NSString *)title subtitle:(NSString *)subtitle {
@@ -257,15 +265,40 @@ static NSColor *CardBorderColor(void) {
 
 + (void)installForm:(NSStackView *)form inWindow:(NSWindow *)window {
     form.translatesAutoresizingMaskIntoConstraints = NO;
-    NSView *content = window.contentView;
-    [content addSubview:form];
+    NSSize fit = form.fittingSize;
+
+    // The form scrolls, so a long one still fits on small screens. The document view is flipped
+    // so the form starts at the top.
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.drawsBackground = NO;
+    SettingsKitFlippedView *doc = [SettingsKitFlippedView new];
+    doc.translatesAutoresizingMaskIntoConstraints = NO;
+    [doc addSubview:form];
+    scroll.documentView = doc;
+    [window.contentView addSubview:scroll];
+    NSClipView *clip = scroll.contentView;
     [NSLayoutConstraint activateConstraints:@[
-        [form.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [form.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [form.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [doc.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
+        [doc.trailingAnchor constraintEqualToAnchor:clip.trailingAnchor],
+        [doc.topAnchor constraintEqualToAnchor:clip.topAnchor],
+        [form.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor],
+        [form.trailingAnchor constraintEqualToAnchor:doc.trailingAnchor],
+        [form.topAnchor constraintEqualToAnchor:doc.topAnchor],
+        [form.bottomAnchor constraintEqualToAnchor:doc.bottomAnchor],
     ]];
-    [content layoutSubtreeIfNeeded];
-    [window setContentSize:form.fittingSize];
+
+    // As tall as the form, but no taller than the screen. The window can be made taller or
+    // shorter; its width stays the form's.
+    NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+    CGFloat maxHeight = screen ? NSHeight(screen.visibleFrame) - 80 : 700;
+    CGFloat height = MIN(fit.height, MIN(maxHeight, 680));
+    window.styleMask |= NSWindowStyleMaskResizable;
+    window.contentMinSize = NSMakeSize(fit.width, MIN(300, fit.height));
+    window.contentMaxSize = NSMakeSize(fit.width, fit.height);
+    [window setContentSize:NSMakeSize(fit.width, height)];
 }
 
 @end
