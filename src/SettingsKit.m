@@ -265,22 +265,37 @@ static NSColor *CardBorderColor(void) {
 
 + (void)installForm:(NSStackView *)form inWindow:(NSWindow *)window {
     form.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // The window draws its content under a transparent title bar. The form scrolls below the
+    // title bar, so scrolled rows never slide under the close and minimize buttons. The title
+    // bar already gives space at the top, so the form's own top margin is made smaller.
+    CGFloat titleBar = MAX(0, NSHeight(window.frame) - NSHeight(window.contentLayoutRect));
+    NSEdgeInsets insets = form.edgeInsets;
+    insets.top = MAX(4, insets.top - titleBar + 6);
+    form.edgeInsets = insets;
     NSSize fit = form.fittingSize;
 
     // The form scrolls, so a long one still fits on small screens. The document view is flipped
     // so the form starts at the top.
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
-    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    NSScrollView *scroll = [NSScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = NO;
+    scroll.automaticallyAdjustsContentInsets = NO;
     SettingsKitFlippedView *doc = [SettingsKitFlippedView new];
     doc.translatesAutoresizingMaskIntoConstraints = NO;
     [doc addSubview:form];
     scroll.documentView = doc;
-    [window.contentView addSubview:scroll];
+    NSView *content = window.contentView;
+    [content addSubview:scroll];
     NSClipView *clip = scroll.contentView;
+    NSLayoutGuide *below = (NSLayoutGuide *)window.contentLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:below.topAnchor],
         [doc.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
         [doc.trailingAnchor constraintEqualToAnchor:clip.trailingAnchor],
         [doc.topAnchor constraintEqualToAnchor:clip.topAnchor],
@@ -294,11 +309,17 @@ static NSColor *CardBorderColor(void) {
     // shorter; its width stays the form's.
     NSScreen *screen = window.screen ?: NSScreen.mainScreen;
     CGFloat maxHeight = screen ? NSHeight(screen.visibleFrame) - 80 : 700;
-    CGFloat height = MIN(fit.height, MIN(maxHeight, 680));
+    CGFloat full = fit.height + titleBar;
+    CGFloat height = MIN(full, MIN(maxHeight, 680));
     window.styleMask |= NSWindowStyleMaskResizable;
-    window.contentMinSize = NSMakeSize(fit.width, MIN(300, fit.height));
-    window.contentMaxSize = NSMakeSize(fit.width, fit.height);
+    window.contentMinSize = NSMakeSize(fit.width, MIN(300, full));
+    window.contentMaxSize = NSMakeSize(fit.width, full);
     [window setContentSize:NSMakeSize(fit.width, height)];
+
+    // Start at the top of the form.
+    [content layoutSubtreeIfNeeded];
+    [clip scrollToPoint:NSZeroPoint];
+    [scroll reflectScrolledClipView:clip];
 }
 
 @end

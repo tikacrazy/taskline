@@ -6,6 +6,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+- Settings: when the window is scrolled, rows no longer slide under the close and minimize buttons, and the window opens at the top.
+
 ## [1.1.3] - 2026-12-15
 
 ### Changed
