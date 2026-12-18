@@ -565,6 +565,13 @@ static void SendSystemAppleEvent(OSType eventID) {
     StyleMenuItem(subShutdownDialog, kFont, NO);
     [powerSub addItem:subShutdownDialog];
 
+    [powerSub addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *forceQuitItem = [[NSMenuItem alloc] initWithTitle:L(@"Force-quit blocking apps on Shut Down") action:@selector(toggleForceQuitOnShutdown:) keyEquivalent:@""];
+    forceQuitItem.target = self;
+    forceQuitItem.state = TasklinePrefs.forceQuitOnShutdown ? NSControlStateValueOn : NSControlStateValueOff;
+    StyleMenuItem(forceQuitItem, kFont, NO);
+    [powerSub addItem:forceQuitItem];
+
     powerParent.submenu = powerSub;
     [contextMenu addItem:powerParent];
 
@@ -595,6 +602,10 @@ static void SendSystemAppleEvent(OSType eventID) {
 
 - (void)toggleHideOnTaskbarClick:(NSMenuItem *)sender {
     TasklinePrefs.hideOnTaskbarClick = !TasklinePrefs.hideOnTaskbarClick;
+}
+
+- (void)toggleForceQuitOnShutdown:(NSMenuItem *)sender {
+    TasklinePrefs.forceQuitOnShutdown = !TasklinePrefs.forceQuitOnShutdown;
 }
 
 - (void)togglePinAppAction:(NSMenuItem *)sender {

@@ -1,4 +1,5 @@
 #import "PowerActions.h"
+#import "TasklinePrefs.h"
 #import "Localization.h"
 #import <Carbon/Carbon.h>
 #import <dlfcn.h>
@@ -16,6 +17,37 @@ static void SendSystemAppleEvent(OSType eventID) {
         }
         AEDisposeDesc(&targetDesc);
     }
+}
+
+static void SendPowerEventAfterOptionalForceQuit(OSType eventID) {
+    if (!TasklinePrefs.forceQuitOnShutdown) {
+        SendSystemAppleEvent(eventID);
+        return;
+    }
+
+    pid_t myPid = [NSRunningApplication currentApplication].processIdentifier;
+    NSMutableArray<NSRunningApplication *> *targets = [NSMutableArray array];
+    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+        if (app.activationPolicy == NSApplicationActivationPolicyRegular &&
+            app.processIdentifier != myPid &&
+            ![app.bundleIdentifier isEqualToString:@"com.apple.finder"] &&
+            !app.isTerminated) {
+            [targets addObject:app];
+            [app terminate];
+        }
+    }
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        [NSThread sleepForTimeInterval:0.5];
+        for (NSRunningApplication *app in targets) {
+            if (!app.isTerminated) {
+                [app forceTerminate];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SendSystemAppleEvent(eventID);
+        });
+    });
 }
 
 static BOOL Confirm(NSString *title, NSString *text, NSString *button) {
@@ -48,12 +80,12 @@ void TLSleep(void) {
 
 void TLRestartAfterConfirming(void) {
     if (Confirm(L(@"Restart your Mac now?"), L(@"Apps will be asked to quit. Unsaved changes may be lost."), L(@"Restart"))) {
-        SendSystemAppleEvent(kAERestart);
+        SendPowerEventAfterOptionalForceQuit(kAERestart);
     }
 }
 
 void TLShutDownAfterConfirming(void) {
     if (Confirm(L(@"Shut down your Mac now?"), L(@"Apps will be asked to quit. Unsaved changes may be lost."), L(@"Shut Down"))) {
-        SendSystemAppleEvent(kAEShutDown);
+        SendPowerEventAfterOptionalForceQuit(kAEShutDown);
     }
 }

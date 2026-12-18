@@ -10,6 +10,8 @@ extern NSString * const TasklinePrefsDidChangeNotification;
 @property (class, nonatomic) BOOL groupWindowsByApp;
 /// Hide the whole app instead of minimizing a single window when clicking an active taskbar button.
 @property (class, nonatomic) BOOL hideOnTaskbarClick;
+/// Force-quit apps that block macOS Restart/Shut Down (e.g. Claude, background terminals).
+@property (class, nonatomic) BOOL forceQuitOnShutdown;
 /// Slide the taskbar off screen until the pointer reaches the bottom edge.
 @property (class, nonatomic) BOOL autoHideTaskbar;
 /// ⌃⌥1–9, ⌃⌥D, ⌃⌥S, ⌃⌥T.

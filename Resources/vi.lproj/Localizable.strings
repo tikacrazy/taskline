@@ -150,3 +150,5 @@
 "This folder is empty" = "Thư mục trống";
 "1 item" = "1 mục";
 "%lu items" = "%lu mục";
+"Force-quit blocking apps on Shut Down" = "Tự đóng app chạy nền (Claude…) khi tắt máy";
+"Closes background apps (e.g. Claude) so macOS won't pause to ask" = "Buộc đóng các app còn chạy ngầm để macOS không hỏi lại khi tắt/khởi động lại";

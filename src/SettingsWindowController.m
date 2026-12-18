@@ -20,6 +20,7 @@
     NSSwitch *_dockAutohide;
     NSSwitch *_dockHover;
     NSSwitch *_restoreDock;
+    NSSwitch *_forceQuitOnShutdown;
 }
 
 + (instancetype)sharedController {
@@ -75,6 +76,7 @@
     _dockAutohide = [self switchFor:@selector(toggleDockAutohide:)];
     _dockHover = [self switchFor:@selector(toggleDockHover:)];
     _restoreDock = [self switchFor:@selector(toggleRestoreDock:)];
+    _forceQuitOnShutdown = [self switchFor:@selector(toggleForceQuitOnShutdown:)];
 
     NSButton *resetStart = [NSButton buttonWithTitle:L(@"Reset Start Menu") target:self action:@selector(resetStartMenu:)];
 
@@ -85,6 +87,9 @@
         [SettingsKit cardWithRows:@[
             [SettingsKit rowWithTitle:L(@"Language") subtitle:nil control:[AppLanguage popUpButton]],
             [SettingsKit rowWithTitle:L(@"Launch at login") subtitle:nil control:_launchAtLogin],
+            [SettingsKit rowWithTitle:L(@"Force-quit blocking apps on Shut Down")
+                             subtitle:L(@"Closes background apps (e.g. Claude) so macOS won't pause to ask")
+                              control:_forceQuitOnShutdown],
             [SettingsKit rowWithTitle:L(@"Check for updates automatically") subtitle:nil control:_checkUpdates],
             [SettingsKit rowWithTitle:[NSString stringWithFormat:L(@"Version %@"), version] subtitle:nil control:checkNow],
         ]],
@@ -138,6 +143,7 @@
     _dockAutohide.state = [WindowManager isDockAutohideEnabled];
     _dockHover.state = [WindowManager isDockHoverDisabled];
     _restoreDock.state = TasklinePrefs.restoreDockOnQuit;
+    _forceQuitOnShutdown.state = TasklinePrefs.forceQuitOnShutdown;
 }
 
 - (void)showWindow:(id)sender {
@@ -162,6 +168,7 @@
 - (void)toggleHideOnClick:(NSSwitch *)sender { TasklinePrefs.hideOnTaskbarClick = sender.state == NSControlStateValueOn; }
 - (void)toggleShortcuts:(NSSwitch *)sender { TasklinePrefs.keyboardShortcutsEnabled = sender.state == NSControlStateValueOn; }
 - (void)toggleRestoreDock:(NSSwitch *)sender { TasklinePrefs.restoreDockOnQuit = sender.state == NSControlStateValueOn; }
+- (void)toggleForceQuitOnShutdown:(NSSwitch *)sender { TasklinePrefs.forceQuitOnShutdown = sender.state == NSControlStateValueOn; }
 - (void)toggleDockAutohide:(NSSwitch *)sender { [WindowManager setDockAutohideEnabled:sender.state == NSControlStateValueOn]; }
 - (void)toggleDockHover:(NSSwitch *)sender { [WindowManager setDockHoverDisabled:sender.state == NSControlStateValueOn]; [self refresh]; }
 

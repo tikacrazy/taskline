@@ -5,6 +5,7 @@ NSString * const TasklinePrefsDidChangeNotification = @"TasklinePrefsDidChangeNo
 
 static NSString * const kGroupKey = @"TasklineGroupWindowsByApp";
 static NSString * const kHideOnClickKey = @"TasklineHideOnTaskbarClick";
+static NSString * const kForceQuitOnShutdownKey = @"TasklineForceQuitOnShutdown";
 static NSString * const kAutoHideKey = @"TasklineAutoHideTaskbar";
 static NSString * const kShortcutsKey = @"TasklineKeyboardShortcuts";
 static NSString * const kRestoreDockKey = @"TasklineRestoreDockOnQuit";
@@ -19,6 +20,7 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
     [[NSUserDefaults standardUserDefaults] registerDefaults:@{
         kGroupKey: @NO,
         kHideOnClickKey: @NO,
+        kForceQuitOnShutdownKey: @NO,
         kAutoHideKey: @NO,
         kShortcutsKey: @YES,
         kRestoreDockKey: @YES,
@@ -43,6 +45,8 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
 + (void)setGroupWindowsByApp:(BOOL)v { [self setBool:v forKey:kGroupKey]; }
 + (BOOL)hideOnTaskbarClick { return [[NSUserDefaults standardUserDefaults] boolForKey:kHideOnClickKey]; }
 + (void)setHideOnTaskbarClick:(BOOL)v { [self setBool:v forKey:kHideOnClickKey]; }
++ (BOOL)forceQuitOnShutdown { return [[NSUserDefaults standardUserDefaults] boolForKey:kForceQuitOnShutdownKey]; }
++ (void)setForceQuitOnShutdown:(BOOL)v { [self setBool:v forKey:kForceQuitOnShutdownKey]; }
 + (BOOL)autoHideTaskbar { return [[NSUserDefaults standardUserDefaults] boolForKey:kAutoHideKey]; }
 + (void)setAutoHideTaskbar:(BOOL)v { [self setBool:v forKey:kAutoHideKey]; }
 + (BOOL)keyboardShortcutsEnabled { return [[NSUserDefaults standardUserDefaults] boolForKey:kShortcutsKey]; }
