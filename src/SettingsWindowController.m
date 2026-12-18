@@ -15,6 +15,7 @@
     NSPopUpButton *_buttonStyle;
     NSSwitch *_groupWindows;
     NSSwitch *_autoHideTaskbar;
+    NSSwitch *_hideOnClick;
     NSSwitch *_shortcuts;
     NSSwitch *_dockAutohide;
     NSSwitch *_dockHover;
@@ -67,6 +68,7 @@
     _buttonStyle.action = @selector(changeButtonStyle:);
     _groupWindows = [self switchFor:@selector(toggleGroup:)];
     _autoHideTaskbar = [self switchFor:@selector(toggleAutoHide:)];
+    _hideOnClick = [self switchFor:@selector(toggleHideOnClick:)];
 
     _shortcuts = [self switchFor:@selector(toggleShortcuts:)];
 
@@ -92,6 +94,9 @@
             [SettingsKit rowWithTitle:L(@"Button Style") subtitle:nil control:_buttonStyle],
             [SettingsKit rowWithTitle:L(@"Group windows of the same app into one button") subtitle:nil control:_groupWindows],
             [SettingsKit rowWithTitle:L(@"Automatically hide the taskbar") subtitle:nil control:_autoHideTaskbar],
+            [SettingsKit rowWithTitle:L(@"Hide app instead of minimizing on click")
+                             subtitle:L(@"Instant hide/unhide with no animation; off minimizes each window")
+                              control:_hideOnClick],
         ]],
 
         [SettingsKit sectionTitle:L(@"Keyboard Shortcuts") symbol:@"keyboard.fill" color:[NSColor systemPurpleColor]],
@@ -128,6 +133,7 @@
     [_buttonStyle selectItemAtIndex:([[NSUserDefaults standardUserDefaults] integerForKey:@"TasklineButtonStyle"] == TaskbarButtonStyleIconOnly ? 0 : 1)];
     _groupWindows.state = TasklinePrefs.groupWindowsByApp;
     _autoHideTaskbar.state = TasklinePrefs.autoHideTaskbar;
+    _hideOnClick.state = TasklinePrefs.hideOnTaskbarClick;
     _shortcuts.state = TasklinePrefs.keyboardShortcutsEnabled;
     _dockAutohide.state = [WindowManager isDockAutohideEnabled];
     _dockHover.state = [WindowManager isDockHoverDisabled];
@@ -153,6 +159,7 @@
 - (void)checkNow:(id)sender { if (self.onCheckForUpdates) self.onCheckForUpdates(); }
 - (void)toggleGroup:(NSSwitch *)sender { TasklinePrefs.groupWindowsByApp = sender.state == NSControlStateValueOn; }
 - (void)toggleAutoHide:(NSSwitch *)sender { TasklinePrefs.autoHideTaskbar = sender.state == NSControlStateValueOn; }
+- (void)toggleHideOnClick:(NSSwitch *)sender { TasklinePrefs.hideOnTaskbarClick = sender.state == NSControlStateValueOn; }
 - (void)toggleShortcuts:(NSSwitch *)sender { TasklinePrefs.keyboardShortcutsEnabled = sender.state == NSControlStateValueOn; }
 - (void)toggleRestoreDock:(NSSwitch *)sender { TasklinePrefs.restoreDockOnQuit = sender.state == NSControlStateValueOn; }
 - (void)toggleDockAutohide:(NSSwitch *)sender { [WindowManager setDockAutohideEnabled:sender.state == NSControlStateValueOn]; }

@@ -136,3 +136,5 @@
 "No apps with this tag" = "Không có app nào dùng thẻ này";
 "Assign this Finder tag to apps in /Applications, then click Refresh." = "Hãy gắn thẻ Finder này cho các app trong /Applications, rồi bấm Làm mới.";
 "Hide App Instead of Minimize" = "Ẩn app thay vì Thu nhỏ khi bấm";
+"Hide app instead of minimizing on click" = "Ẩn app thay vì thu nhỏ cửa sổ khi bấm";
+"Instant hide/unhide with no animation; off minimizes each window" = "Ẩn/hiện tức thì không có hiệu ứng; tắt để thu nhỏ từng cửa sổ";
