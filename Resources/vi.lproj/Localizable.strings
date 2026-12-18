@@ -135,3 +135,4 @@
 "%lu apps" = "%lu ứng dụng";
 "No apps with this tag" = "Không có app nào dùng thẻ này";
 "Assign this Finder tag to apps in /Applications, then click Refresh." = "Hãy gắn thẻ Finder này cho các app trong /Applications, rồi bấm Làm mới.";
+"Hide App Instead of Minimize" = "Ẩn app thay vì Thu nhỏ khi bấm";

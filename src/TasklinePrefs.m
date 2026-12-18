@@ -4,6 +4,7 @@
 NSString * const TasklinePrefsDidChangeNotification = @"TasklinePrefsDidChangeNotification";
 
 static NSString * const kGroupKey = @"TasklineGroupWindowsByApp";
+static NSString * const kHideOnClickKey = @"TasklineHideOnTaskbarClick";
 static NSString * const kAutoHideKey = @"TasklineAutoHideTaskbar";
 static NSString * const kShortcutsKey = @"TasklineKeyboardShortcuts";
 static NSString * const kRestoreDockKey = @"TasklineRestoreDockOnQuit";
@@ -17,6 +18,7 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
     if (self != [TasklinePrefs class]) return;
     [[NSUserDefaults standardUserDefaults] registerDefaults:@{
         kGroupKey: @NO,
+        kHideOnClickKey: @NO,
         kAutoHideKey: @NO,
         kShortcutsKey: @YES,
         kRestoreDockKey: @YES,
@@ -39,6 +41,8 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
 
 + (BOOL)groupWindowsByApp { return [[NSUserDefaults standardUserDefaults] boolForKey:kGroupKey]; }
 + (void)setGroupWindowsByApp:(BOOL)v { [self setBool:v forKey:kGroupKey]; }
++ (BOOL)hideOnTaskbarClick { return [[NSUserDefaults standardUserDefaults] boolForKey:kHideOnClickKey]; }
++ (void)setHideOnTaskbarClick:(BOOL)v { [self setBool:v forKey:kHideOnClickKey]; }
 + (BOOL)autoHideTaskbar { return [[NSUserDefaults standardUserDefaults] boolForKey:kAutoHideKey]; }
 + (void)setAutoHideTaskbar:(BOOL)v { [self setBool:v forKey:kAutoHideKey]; }
 + (BOOL)keyboardShortcutsEnabled { return [[NSUserDefaults standardUserDefaults] boolForKey:kShortcutsKey]; }

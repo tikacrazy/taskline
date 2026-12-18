@@ -45,6 +45,9 @@
     TaskbarButton *_draggedButton;
     CGFloat _draggedButtonInitialX;
     CGFloat _draggedStartMouseXInContainer;
+
+    CFAbsoluteTime _lastClickToggleTime;
+    CGWindowID _lastClickToggleWindowId;
 }
 @end
 
@@ -395,6 +398,13 @@ static void SendSystemAppleEvent(OSType eventID) {
     autoHideItem.image = MakeSymbolBadgeMenuIcon(@"arrow.down.to.line", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.40 blue:0.80 alpha:0.90], [NSColor whiteColor]);
     StyleMenuItem(autoHideItem, kFont, NO);
     [contextMenu addItem:autoHideItem];
+
+    NSMenuItem *hideOnClickItem = [[NSMenuItem alloc] initWithTitle:L(@"Hide App Instead of Minimize") action:@selector(toggleHideOnTaskbarClick:) keyEquivalent:@""];
+    hideOnClickItem.target = self;
+    hideOnClickItem.state = TasklinePrefs.hideOnTaskbarClick ? NSControlStateValueOn : NSControlStateValueOff;
+    hideOnClickItem.image = MakeSymbolBadgeMenuIcon(@"eye.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.40 green:0.55 blue:0.85 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(hideOnClickItem, kFont, NO);
+    [contextMenu addItem:hideOnClickItem];
     [contextMenu addItem:[NSMenuItem separatorItem]];
 
     // 1. BUTTON STYLE (submenu)
@@ -581,6 +591,10 @@ static void SendSystemAppleEvent(OSType eventID) {
 
 - (void)toggleAutoHideTaskbar:(NSMenuItem *)sender {
     TasklinePrefs.autoHideTaskbar = !TasklinePrefs.autoHideTaskbar;
+}
+
+- (void)toggleHideOnTaskbarClick:(NSMenuItem *)sender {
+    TasklinePrefs.hideOnTaskbarClick = !TasklinePrefs.hideOnTaskbarClick;
 }
 
 - (void)togglePinAppAction:(NSMenuItem *)sender {
@@ -953,13 +967,32 @@ static void SendSystemAppleEvent(OSType eventID) {
         return;
     }
     WindowModel *model = button.windowModel;
-    // Clicking an already-focused single window minimizes it (Windows taskbar behavior);
-    // a group with multiple windows cycles through them.
     WindowModel *target = [self targetWindowForModel:model];
+    if (TasklinePrefs.hideOnTaskbarClick) {
+        // Instant Hide / Unhide (no Genie/Scale animation)
+        if (model.groupedWindows.count <= 1 && target.isFocused && !target.app.isHidden) {
+            [target.app hide];
+            target.isFocused = NO;
+            [[NSNotificationCenter defaultCenter] postNotificationName:WindowManagerDidUpdateWindowsNotification object:nil];
+            return;
+        }
+        [[WindowManager sharedManager] focusWindow:target];
+        return;
+    }
+
+    // Minimize / Restore with 350ms cooldown so macOS animation doesn't glitch on rapid clicks
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (target.windowId == _lastClickToggleWindowId && (now - _lastClickToggleTime) < 0.35) {
+        return;
+    }
     if (model.groupedWindows.count <= 1 && target.isFocused && !target.isMinimized) {
+        _lastClickToggleWindowId = target.windowId;
+        _lastClickToggleTime = now;
         [[WindowManager sharedManager] minimizeWindow:target];
         return;
     }
+    _lastClickToggleWindowId = target.windowId;
+    _lastClickToggleTime = now;
     [[WindowManager sharedManager] focusWindow:target];
 }
 

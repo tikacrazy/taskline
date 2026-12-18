@@ -968,6 +968,9 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     [self resetDesktopShown];
     if (!win || !win.windowRef) return;
 
+    if (win.app && win.app.isHidden) {
+        [win.app unhide];
+    }
     if (win.isMinimized) {
         AXUIElementSetAttributeValue(win.windowRef, kAXMinimizedAttribute, kCFBooleanFalse);
     }
