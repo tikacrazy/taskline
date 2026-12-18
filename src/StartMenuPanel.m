@@ -26,6 +26,7 @@ static const NSUInteger kTileColumns = 4;
 @property (nonatomic, readonly) NSImage *icon;
 @property (nonatomic, readonly) BOOL isApp;
 @property (nonatomic, readonly) BOOL isTag;
+@property (nonatomic, readonly) BOOL isFolder;
 @end
 
 @implementation StartEntry {
@@ -71,6 +72,12 @@ static const NSUInteger kTileColumns = 4;
 
 - (BOOL)isApp {
     return !self.isTag && [_path.pathExtension isEqualToString:@"app"];
+}
+
+- (BOOL)isFolder {
+    if (self.isTag || self.isApp || !_path) return NO;
+    BOOL isDir = NO;
+    return [[NSFileManager defaultManager] fileExistsAtPath:_path isDirectory:&isDir] && isDir;
 }
 
 - (NSString *)bundleId {
@@ -200,6 +207,7 @@ static const NSUInteger kTileColumns = 4;
     NSRunningApplication *_previousApp;
     id _resignObserver;
     NSString *_activeTag;
+    NSMutableArray<NSString *> *_folderStack;
 }
 
 - (instancetype)init {
@@ -316,6 +324,7 @@ static const NSUInteger kTileColumns = 4;
 
     _searchField.stringValue = @"";
     _activeTag = nil;
+    [_folderStack removeAllObjects];
     [self reloadIndexIfNeeded];
     [self refreshResults];
 
@@ -384,6 +393,11 @@ static const NSUInteger kTileColumns = 4;
 - (void)cancelOperation:(id)sender {
     if (_activeTag.length > 0) {
         _activeTag = nil;
+        [self refreshResults];
+        return;
+    }
+    if (_folderStack.count > 0) {
+        [_folderStack removeLastObject];
         [self refreshResults];
         return;
     }
@@ -514,7 +528,84 @@ static const NSUInteger kTileColumns = 4;
     CGFloat listW = kStartWidth;
     CGFloat y = 8;
 
-    if (query.length == 0 && _activeTag.length > 0) {
+    if (query.length == 0 && _folderStack.count > 0) {
+        NSString *folderPath = _folderStack.lastObject;
+        NSButton *backBtn = [NSButton buttonWithTitle:L(@"Back")
+                                                image:[NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:L(@"Back")]
+                                               target:self action:@selector(closeActiveFolder:)];
+        backBtn.bordered = NO;
+        backBtn.imagePosition = NSImageLeading;
+        backBtn.imageHugsTitle = YES;
+        backBtn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        backBtn.contentTintColor = [NSColor colorWithWhite:0.88 alpha:1];
+        backBtn.frame = NSMakeRect(16, y, 74, 24);
+        [_listView addSubview:backBtn];
+
+        NSImageView *folderIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(96, y + 2, 20, 20)];
+        folderIcon.image = [[NSWorkspace sharedWorkspace] iconForFile:folderPath];
+        [_listView addSubview:folderIcon];
+
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray<NSString *> *rawNames = [fm contentsOfDirectoryAtPath:folderPath error:nil];
+        NSMutableArray<StartEntry *> *entries = [NSMutableArray array];
+        for (NSString *name in rawNames) {
+            if ([name hasPrefix:@"."]) continue;
+            [entries addObject:[StartEntry entryWithPath:[folderPath stringByAppendingPathComponent:name]]];
+        }
+        [entries sortUsingComparator:^NSComparisonResult(StartEntry *a, StartEntry *b) {
+            return [a.name localizedCaseInsensitiveCompare:b.name];
+        }];
+        _results = entries;
+
+        NSString *folderName = [fm displayNameAtPath:folderPath];
+        NSString *countStr = (entries.count == 1)
+            ? L(@"1 item")
+            : [NSString stringWithFormat:L(@"%lu items"), (unsigned long)entries.count];
+        NSTextField *title = [NSTextField labelWithString:[NSString stringWithFormat:@"%@ · %@", folderName, countStr]];
+        title.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
+        title.textColor = [NSColor colorWithWhite:0.95 alpha:1];
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
+        title.frame = NSMakeRect(122, y + 3, listW - 220, 18);
+        [_listView addSubview:title];
+
+        NSButton *openFinderBtn = [NSButton buttonWithTitle:L(@"Open in Finder") target:self action:@selector(openActiveFolderInFinder:)];
+        openFinderBtn.bordered = NO;
+        openFinderBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+        openFinderBtn.contentTintColor = [NSColor colorWithCalibratedRed:0.45 green:0.72 blue:1.0 alpha:1.0];
+        openFinderBtn.frame = NSMakeRect(listW - 110, y, 94, 24);
+        openFinderBtn.alignment = NSTextAlignmentRight;
+        [_listView addSubview:openFinderBtn];
+        y += 32;
+
+        if (entries.count == 0) {
+            NSTextField *none = [NSTextField wrappingLabelWithString:L(@"This folder is empty")];
+            none.font = [NSFont systemFontOfSize:12.5];
+            none.textColor = [NSColor colorWithWhite:0.72 alpha:1];
+            none.alignment = NSTextAlignmentCenter;
+            none.frame = NSMakeRect(20, y + 32, listW - 40, 40);
+            [_listView addSubview:none];
+            y += 90;
+        } else {
+            CGFloat gridX = (listW - kTileColumns * kTileW) / 2.0;
+            for (NSUInteger i = 0; i < entries.count; i++) {
+                NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
+                StartItemView *v = [[StartItemView alloc] initWithFrame:f entry:entries[i] row:NO];
+                __weak typeof(self) weakSelf = self;
+                v.onOpen = ^(StartEntry *e) {
+                    if (e.isFolder) {
+                        [weakSelf browseFolderPath:e.path];
+                    } else {
+                        [weakSelf openEntry:e];
+                    }
+                };
+                v.menuProvider = ^NSMenu *(StartEntry *e) { return [weakSelf menuForEntry:e]; };
+                [_listView addSubview:v];
+                [_resultViews addObject:v];
+            }
+            NSUInteger rows = (entries.count + kTileColumns - 1) / kTileColumns;
+            y += rows * kTileH + 8;
+        }
+    } else if (query.length == 0 && _activeTag.length > 0) {
         NSButton *backBtn = [NSButton buttonWithTitle:L(@"Back")
                                                 image:[NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:L(@"Back")]
                                                target:self action:@selector(closeActiveTag:)];
@@ -569,8 +660,16 @@ static const NSUInteger kTileColumns = 4;
         NSTextField *header = [NSTextField labelWithString:L(@"Start")];
         header.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightBold];
         header.textColor = [NSColor colorWithWhite:0.75 alpha:1];
-        header.frame = NSMakeRect(20, y, 200, 16);
+        header.frame = NSMakeRect(20, y + 2, 160, 16);
         [_listView addSubview:header];
+
+        NSButton *pinFolderBtn = [NSButton buttonWithTitle:L(@"+ Pin Folder") target:self action:@selector(pinFolderAction:)];
+        pinFolderBtn.bordered = NO;
+        pinFolderBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+        pinFolderBtn.contentTintColor = [NSColor colorWithCalibratedRed:0.45 green:0.72 blue:1.0 alpha:1.0];
+        pinFolderBtn.frame = NSMakeRect(listW - 140, y - 1, 122, 22);
+        pinFolderBtn.alignment = NSTextAlignmentRight;
+        [_listView addSubview:pinFolderBtn];
         y += 24;
 
         NSMutableArray<StartEntry *> *entries = [NSMutableArray array];
@@ -724,6 +823,9 @@ static const NSUInteger kTileColumns = 4;
         return menu;
     }
     [self addItemTo:menu title:L(@"Open") action:@selector(menuOpen:) entry:entry];
+    if (entry.isFolder) {
+        [self addItemTo:menu title:L(@"Browse in Start") action:@selector(menuBrowseFolder:) entry:entry];
+    }
     [self addItemTo:menu title:L(@"Show in Finder") action:@selector(menuReveal:) entry:entry];
     [menu addItem:[NSMenuItem separatorItem]];
 
@@ -799,6 +901,46 @@ static const NSUInteger kTileColumns = 4;
 - (void)closeActiveTag:(id)sender {
     _activeTag = nil;
     [self refreshResults];
+}
+
+- (void)browseFolderPath:(NSString *)path {
+    if (path.length == 0) return;
+    if (!_folderStack) _folderStack = [NSMutableArray array];
+    _activeTag = nil;
+    [_folderStack addObject:path];
+    [self refreshResults];
+}
+
+- (void)closeActiveFolder:(id)sender {
+    if (_folderStack.count > 0) [_folderStack removeLastObject];
+    [self refreshResults];
+}
+
+- (void)openActiveFolderInFinder:(id)sender {
+    NSString *path = _folderStack.lastObject;
+    _previousApp = nil;
+    [self closeMenu];
+    if (path) [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]];
+}
+
+- (void)menuBrowseFolder:(NSMenuItem *)sender {
+    [self browseFolderPath:((StartEntry *)sender.representedObject).path];
+}
+
+- (void)pinFolderAction:(id)sender {
+    [self closeMenu];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.allowsMultipleSelection = YES;
+    panel.resolvesAliases = NO;
+    panel.prompt = L(@"Pin");
+    if ([panel runModal] == NSModalResponseOK) {
+        for (NSURL *url in panel.URLs) {
+            if (url.path.length > 0) [TasklinePrefs addStartItem:url.path];
+        }
+    }
 }
 
 - (void)moveTag:(NSString *)tagName by:(NSInteger)delta {
@@ -909,6 +1051,7 @@ static const NSUInteger kTileColumns = 4;
 
 - (void)controlTextDidChange:(NSNotification *)note {
     _activeTag = nil;
+    [_folderStack removeAllObjects];
     [self refreshResults];
 }
 
@@ -942,6 +1085,9 @@ static const NSUInteger kTileColumns = 4;
             [self refreshResults];
         } else if (_activeTag.length > 0) {
             _activeTag = nil;
+            [self refreshResults];
+        } else if (_folderStack.count > 0) {
+            [_folderStack removeLastObject];
             [self refreshResults];
         } else {
             [self closeMenu];
