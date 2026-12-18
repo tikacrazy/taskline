@@ -88,7 +88,7 @@
             [SettingsKit rowWithTitle:L(@"Language") subtitle:nil control:[AppLanguage popUpButton]],
             [SettingsKit rowWithTitle:L(@"Launch at login") subtitle:nil control:_launchAtLogin],
             [SettingsKit rowWithTitle:L(@"Force-quit blocking apps on Shut Down")
-                             subtitle:L(@"Closes background apps (e.g. Claude) so macOS won't pause to ask")
+                             subtitle:L(@"Closes background apps so macOS won't pause to ask")
                               control:_forceQuitOnShutdown],
             [SettingsKit rowWithTitle:L(@"Check for updates automatically") subtitle:nil control:_checkUpdates],
             [SettingsKit rowWithTitle:[NSString stringWithFormat:L(@"Version %@"), version] subtitle:nil control:checkNow],
