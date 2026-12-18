@@ -92,8 +92,12 @@ static const NSUInteger kTileColumns = 4;
 @property (nonatomic, strong) StartEntry *entry;
 @property (nonatomic, assign) BOOL isRow;
 @property (nonatomic, assign) BOOL selected;
+@property (nonatomic, assign) BOOL draggable;
 @property (nonatomic, copy) void (^onOpen)(StartEntry *entry);
 @property (nonatomic, copy) NSMenu *(^menuProvider)(StartEntry *entry);
+@property (nonatomic, copy) void (^onDragBegan)(StartItemView *view, NSPoint windowLoc);
+@property (nonatomic, copy) void (^onDragMoved)(StartItemView *view, NSPoint windowLoc);
+@property (nonatomic, copy) void (^onDragEnded)(StartItemView *view);
 @end
 
 @implementation StartItemView {
@@ -130,7 +134,40 @@ static const NSUInteger kTileColumns = 4;
 - (void)mouseExited:(NSEvent *)event { _hovered = NO; [self setNeedsDisplay:YES]; }
 - (void)setSelected:(BOOL)selected { _selected = selected; [self setNeedsDisplay:YES]; }
 
+- (void)mouseDown:(NSEvent *)event {
+    if (!_draggable) {
+        [super mouseDown:event];
+        return;
+    }
+    NSPoint startWinPt = event.locationInWindow;
+    BOOL isDragging = NO;
+
+    while (YES) {
+        NSEvent *nextEvent = [self.window nextEventMatchingMask:(NSEventMaskLeftMouseDragged | NSEventMaskLeftMouseUp)];
+        if (!nextEvent) continue;
+        if (nextEvent.type == NSEventTypeLeftMouseDragged) {
+            NSPoint curWinPt = nextEvent.locationInWindow;
+            if (!isDragging && hypot(curWinPt.x - startWinPt.x, curWinPt.y - startWinPt.y) > 5.0) {
+                isDragging = YES;
+                if (self.onDragBegan) self.onDragBegan(self, curWinPt);
+            }
+            if (isDragging && self.onDragMoved) {
+                self.onDragMoved(self, curWinPt);
+            }
+        } else if (nextEvent.type == NSEventTypeLeftMouseUp) {
+            if (isDragging) {
+                if (self.onDragEnded) self.onDragEnded(self);
+            } else {
+                NSPoint p = [self convertPoint:nextEvent.locationInWindow fromView:nil];
+                if (NSPointInRect(p, self.bounds) && self.onOpen) self.onOpen(self.entry);
+            }
+            break;
+        }
+    }
+}
+
 - (void)mouseUp:(NSEvent *)event {
+    if (_draggable) return;
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     if (NSPointInRect(p, self.bounds) && self.onOpen) self.onOpen(self.entry);
 }
@@ -208,6 +245,15 @@ static const NSUInteger kTileColumns = 4;
     id _resignObserver;
     NSString *_activeTag;
     NSMutableArray<NSString *> *_folderStack;
+    NSMutableArray<StartItemView *> *_startGridViews;
+    NSMutableArray<StartItemView *> *_tagGridViews;
+    CGFloat _startGridOriginY;
+    CGFloat _tagGridOriginY;
+    NSMutableArray<StartItemView *> *_activeDragGrid;
+    CGFloat _activeDragOriginY;
+    NSPoint _dragStartPtInList;
+    NSPoint _dragInitialOrigin;
+    BOOL _suppressPrefsRefresh;
 }
 
 - (instancetype)init {
@@ -405,6 +451,7 @@ static const NSUInteger kTileColumns = 4;
 }
 
 - (void)prefsChanged:(NSNotification *)note {
+    if (_suppressPrefsRefresh) return;
     if (self.isVisible) [self refreshResults];
 }
 
@@ -522,6 +569,9 @@ static const NSUInteger kTileColumns = 4;
 - (void)refreshResults {
     for (NSView *v in [_listView.subviews copy]) [v removeFromSuperview];
     [_resultViews removeAllObjects];
+    _startGridViews = [NSMutableArray array];
+    _tagGridViews = [NSMutableArray array];
+    _activeDragGrid = nil;
     _selectedIndex = -1;
 
     NSString *query = _searchField.stringValue;
@@ -680,9 +730,12 @@ static const NSUInteger kTileColumns = 4;
             }
         }
         CGFloat gridX = (listW - kTileColumns * kTileW) / 2.0;
+        _startGridOriginY = y;
         for (NSUInteger i = 0; i < entries.count; i++) {
             NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
-            [self addItemViewWithFrame:f entry:entries[i] row:NO];
+            StartItemView *v = [self addItemViewWithFrame:f entry:entries[i] row:NO];
+            [self configureDragForView:v];
+            [_startGridViews addObject:v];
         }
         NSUInteger rows = (entries.count + kTileColumns - 1) / kTileColumns;
         y += rows * kTileH + 8;
@@ -723,9 +776,12 @@ static const NSUInteger kTileColumns = 4;
             if (tagName.length > 0) [tagEntries addObject:[StartEntry entryWithTagName:tagName]];
         }
         if (tagEntries.count > 0) {
+            _tagGridOriginY = y;
             for (NSUInteger i = 0; i < tagEntries.count; i++) {
                 NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
-                [self addItemViewWithFrame:f entry:tagEntries[i] row:NO];
+                StartItemView *v = [self addItemViewWithFrame:f entry:tagEntries[i] row:NO];
+                [self configureDragForView:v];
+                [_tagGridViews addObject:v];
             }
             NSUInteger tagRows = (tagEntries.count + kTileColumns - 1) / kTileColumns;
             y += tagRows * kTileH + 8;
@@ -764,13 +820,112 @@ static const NSUInteger kTileColumns = 4;
     [_listView scrollPoint:NSZeroPoint];
 }
 
-- (void)addItemViewWithFrame:(NSRect)frame entry:(StartEntry *)entry row:(BOOL)row {
+- (StartItemView *)addItemViewWithFrame:(NSRect)frame entry:(StartEntry *)entry row:(BOOL)row {
     StartItemView *v = [[StartItemView alloc] initWithFrame:frame entry:entry row:row];
     __weak typeof(self) weakSelf = self;
     v.onOpen = ^(StartEntry *e) { [weakSelf openEntry:e]; };
     v.menuProvider = ^NSMenu *(StartEntry *e) { return [weakSelf menuForEntry:e]; };
     [_listView addSubview:v];
     [_resultViews addObject:v];
+    return v;
+}
+
+- (void)configureDragForView:(StartItemView *)v {
+    v.draggable = YES;
+    __weak typeof(self) weakSelf = self;
+    v.onDragBegan = ^(StartItemView *view, NSPoint windowLoc) { [weakSelf itemDidBeginDrag:view windowLoc:windowLoc]; };
+    v.onDragMoved = ^(StartItemView *view, NSPoint windowLoc) { [weakSelf itemDidMoveDrag:view windowLoc:windowLoc]; };
+    v.onDragEnded = ^(StartItemView *view) { [weakSelf itemDidEndDrag:view]; };
+}
+
+- (NSRect)slotFrameForIndex:(NSUInteger)idx originY:(CGFloat)originY {
+    CGFloat gridX = (kStartWidth - kTileColumns * kTileW) / 2.0;
+    return NSMakeRect(gridX + (idx % kTileColumns) * kTileW, originY + (idx / kTileColumns) * kTileH, kTileW, kTileH);
+}
+
+- (void)itemDidBeginDrag:(StartItemView *)view windowLoc:(NSPoint)windowLoc {
+    if ([_startGridViews containsObject:view]) {
+        _activeDragGrid = _startGridViews;
+        _activeDragOriginY = _startGridOriginY;
+    } else if ([_tagGridViews containsObject:view]) {
+        _activeDragGrid = _tagGridViews;
+        _activeDragOriginY = _tagGridOriginY;
+    } else {
+        return;
+    }
+    _dragStartPtInList = [_listView convertPoint:windowLoc fromView:nil];
+    _dragInitialOrigin = view.frame.origin;
+    [_listView addSubview:view positioned:NSWindowAbove relativeTo:nil];
+    view.alphaValue = 0.85;
+}
+
+- (void)itemDidMoveDrag:(StartItemView *)view windowLoc:(NSPoint)windowLoc {
+    if (!_activeDragGrid) return;
+    NSPoint pt = [_listView convertPoint:windowLoc fromView:nil];
+    CGFloat dx = pt.x - _dragStartPtInList.x;
+    CGFloat dy = pt.y - _dragStartPtInList.y;
+    view.frame = NSMakeRect(_dragInitialOrigin.x + dx, _dragInitialOrigin.y + dy, kTileW, kTileH);
+
+    CGFloat gridX = (kStartWidth - kTileColumns * kTileW) / 2.0;
+    CGFloat centerX = NSMidX(view.frame);
+    CGFloat centerY = NSMidY(view.frame);
+    NSInteger col = MAX(0, MIN((NSInteger)kTileColumns - 1, (NSInteger)floor((centerX - gridX) / kTileW)));
+    NSInteger maxRow = ((NSInteger)_activeDragGrid.count - 1) / (NSInteger)kTileColumns;
+    NSInteger row = MAX(0, MIN(maxRow, (NSInteger)floor((centerY - _activeDragOriginY) / kTileH)));
+    NSInteger targetIdx = MAX(0, MIN((NSInteger)_activeDragGrid.count - 1, row * (NSInteger)kTileColumns + col));
+
+    NSInteger currentIdx = [_activeDragGrid indexOfObject:view];
+    if (currentIdx != NSNotFound && currentIdx != targetIdx) {
+        [_activeDragGrid removeObjectAtIndex:currentIdx];
+        [_activeDragGrid insertObject:view atIndex:targetIdx];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.15;
+            ctx.allowsImplicitAnimation = YES;
+            for (NSUInteger i = 0; i < self->_activeDragGrid.count; i++) {
+                StartItemView *item = self->_activeDragGrid[i];
+                if (item != view) {
+                    item.animator.frame = [self slotFrameForIndex:i originY:self->_activeDragOriginY];
+                }
+            }
+        }];
+    }
+}
+
+- (void)itemDidEndDrag:(StartItemView *)view {
+    if (!_activeDragGrid) return;
+    NSMutableArray<StartItemView *> *grid = _activeDragGrid;
+    CGFloat originY = _activeDragOriginY;
+    _activeDragGrid = nil;
+
+    NSUInteger idx = [grid indexOfObject:view];
+    if (idx != NSNotFound) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.15;
+            ctx.allowsImplicitAnimation = YES;
+            view.animator.frame = [self slotFrameForIndex:idx originY:originY];
+            view.animator.alphaValue = 1.0;
+        }];
+    } else {
+        view.alphaValue = 1.0;
+    }
+
+    _suppressPrefsRefresh = YES;
+    if (grid == _startGridViews) {
+        NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:grid.count];
+        for (StartItemView *item in grid) {
+            if (item.entry.path.length > 0) [paths addObject:[item.entry.path stringByAbbreviatingWithTildeInPath]];
+        }
+        TasklinePrefs.startItems = paths;
+    } else if (grid == _tagGridViews) {
+        NSMutableArray<NSString *> *tags = [NSMutableArray arrayWithCapacity:grid.count];
+        for (StartItemView *item in grid) {
+            if (item.entry.tagName.length > 0) [tags addObject:item.entry.tagName];
+        }
+        TasklinePrefs.pinnedTags = tags;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_suppressPrefsRefresh = NO;
+    });
 }
 
 - (void)selectIndex:(NSInteger)idx {
