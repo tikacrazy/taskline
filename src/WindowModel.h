@@ -16,6 +16,8 @@
 @property (nonatomic, assign) NSInteger screenIndex;
 @property (nonatomic, strong) NSRunningApplication *app;
 @property (nonatomic, assign) BOOL isPinnedPlaceholder;
+@property (nonatomic, assign) BOOL isPinnedTag;
+@property (nonatomic, copy) NSString *pinnedTagName;
 /// Set on a button that stands for several windows of one app ("group windows by app").
 @property (nonatomic, copy) NSArray<WindowModel *> *groupedWindows;
 @property (nonatomic, readonly) NSUInteger windowCount;

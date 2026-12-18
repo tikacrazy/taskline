@@ -181,7 +181,7 @@
 }
 
 - (void)showForWindow:(WindowModel *)window aboveButtonScreenRect:(NSRect)btnRect onScreen:(NSScreen *)screen {
-    if (!window || window.isPinnedPlaceholder) return;
+    if (!window || window.isPinnedPlaceholder || window.isPinnedTag) return;
     _currentWindow = window;
 
     _headerIconView.image = window.appIcon;

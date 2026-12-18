@@ -18,10 +18,16 @@ extern NSString * const TasklinePrefsDidChangeNotification;
 @property (class, nonatomic) BOOL checkForUpdatesAutomatically;
 /// Paths of the apps, folders and files shown in the Start menu (may start with ~).
 @property (class, nonatomic, copy) NSArray<NSString *> *startItems;
+/// Finder tag names pinned to the taskbar.
+@property (class, nonatomic, copy) NSArray<NSString *> *pinnedTags;
 
 + (NSArray<NSString *> *)defaultStartItems;
 + (void)addStartItem:(NSString *)path;
 + (void)removeStartItem:(NSString *)path;
+
++ (void)pinTag:(NSString *)tagName;
++ (void)unpinTag:(NSString *)tagName;
++ (BOOL)isTagPinned:(NSString *)tagName;
 
 /// Height that windows must stay clear of at the bottom of the screen.
 + (CGFloat)reservedBottomHeight;

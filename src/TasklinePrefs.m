@@ -9,6 +9,7 @@ static NSString * const kShortcutsKey = @"TasklineKeyboardShortcuts";
 static NSString * const kRestoreDockKey = @"TasklineRestoreDockOnQuit";
 static NSString * const kUpdatesKey = @"TasklineCheckForUpdates";
 static NSString * const kStartItemsKey = @"TasklineStartItems";
+static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
 
 @implementation TasklinePrefs
 
@@ -95,6 +96,49 @@ static NSString * const kStartItemsKey = @"TasklineStartItems";
         if (![[p stringByExpandingTildeInPath] isEqualToString:target]) [items addObject:p];
     }
     self.startItems = items;
+}
+
++ (NSArray<NSString *> *)pinnedTags {
+    NSArray *saved = [[NSUserDefaults standardUserDefaults] arrayForKey:kPinnedTagsKey];
+    return saved ?: @[];
+}
+
++ (void)setPinnedTags:(NSArray<NSString *> *)tags {
+    if (tags) {
+        [[NSUserDefaults standardUserDefaults] setObject:tags forKey:kPinnedTagsKey];
+    } else {
+        [[NSUserDefaults standardUserDefaults] removeObjectForKey:kPinnedTagsKey];
+    }
+    [self postChange];
+}
+
++ (void)pinTag:(NSString *)tagName {
+    NSString *trimmed = [tagName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (trimmed.length == 0 || [self isTagPinned:trimmed]) return;
+    NSMutableArray *tags = [[self pinnedTags] mutableCopy];
+    [tags addObject:trimmed];
+    self.pinnedTags = tags;
+}
+
++ (void)unpinTag:(NSString *)tagName {
+    if (tagName.length == 0) return;
+    NSMutableArray *tags = [NSMutableArray array];
+    for (NSString *t in [self pinnedTags]) {
+        if (![t isEqualToString:tagName] && [t localizedCaseInsensitiveCompare:tagName] != NSOrderedSame) {
+            [tags addObject:t];
+        }
+    }
+    self.pinnedTags = tags;
+}
+
++ (BOOL)isTagPinned:(NSString *)tagName {
+    if (tagName.length == 0) return NO;
+    for (NSString *t in [self pinnedTags]) {
+        if ([t isEqualToString:tagName] || [t localizedCaseInsensitiveCompare:tagName] == NSOrderedSame) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 + (CGFloat)reservedBottomHeight {

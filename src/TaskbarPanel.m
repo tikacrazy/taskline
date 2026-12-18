@@ -3,6 +3,8 @@
 #import "TaskbarPreviewPanel.h"
 #import "TaskbarTrayFlyout.h"
 #import "TaskbarOverflowFlyout.h"
+#import "TagAppsFlyoutPanel.h"
+#import "FinderTagStore.h"
 #import "TasklineUI.h"
 #import "TasklinePrefs.h"
 #import "StartMenuPanel.h"
@@ -32,6 +34,7 @@
     NSArray<WindowModel *> *_overflowWindows;
     NSTimer *_previewDismissTimer;
     StartMenuPanel *_startPanel;
+    TagAppsFlyoutPanel *_tagAppsFlyoutPanel;
 
     // Auto-hide
     BOOL _autoHidden;
@@ -480,6 +483,46 @@ static void SendSystemAppleEvent(OSType eventID) {
         [contextMenu addItem:pinParent];
     }
 
+    // 6.5 PINNED TAGS (Finder tags submenu)
+    NSMenuItem *tagParent = [[NSMenuItem alloc] initWithTitle:L(@"Pinned Tags") action:nil keyEquivalent:@""];
+    tagParent.image = MakeSymbolBadgeMenuIcon(@"tag.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.25 green:0.58 blue:0.98 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(tagParent, kFont, NO);
+
+    NSMenu *tagSubmenu = [[NSMenu alloc] init];
+    NSMutableSet<NSString *> *allTagsSet = [NSMutableSet setWithArray:[FinderTagStore allDiscoveredTags]];
+    [allTagsSet addObjectsFromArray:[TasklinePrefs pinnedTags]];
+    NSArray<NSString *> *allTags = [[allTagsSet allObjects] sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [a localizedCaseInsensitiveCompare:b];
+    }];
+
+    if (allTags.count > 0) {
+        for (NSString *tagName in allTags) {
+            BOOL isTagPinned = [TasklinePrefs isTagPinned:tagName];
+            NSMenuItem *tItem = [[NSMenuItem alloc] initWithTitle:tagName action:@selector(togglePinTagAction:) keyEquivalent:@""];
+            tItem.representedObject = tagName;
+            tItem.target = self;
+            tItem.state = isTagPinned ? NSControlStateValueOn : NSControlStateValueOff;
+            tItem.image = [FinderTagStore tagIconForTag:tagName size:20.0];
+            StyleMenuItem(tItem, kFont, NO);
+            [tagSubmenu addItem:tItem];
+        }
+    } else {
+        NSMenuItem *emptyItem = [[NSMenuItem alloc] initWithTitle:L(@"No Finder tags found on apps") action:nil keyEquivalent:@""];
+        emptyItem.enabled = NO;
+        StyleMenuItem(emptyItem, kFont, NO);
+        [tagSubmenu addItem:emptyItem];
+    }
+
+    [tagSubmenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *customTagItem = [[NSMenuItem alloc] initWithTitle:L(@"Pin Custom Tag…") action:@selector(pinCustomTagAction:) keyEquivalent:@""];
+    customTagItem.target = self;
+    customTagItem.image = MakeSymbolBadgeMenuIcon(@"plus", kCanvas, 20.0, 11.0, [NSColor colorWithCalibratedRed:0.35 green:0.65 blue:0.95 alpha:0.90], [NSColor whiteColor]);
+    StyleMenuItem(customTagItem, kFont, NO);
+    [tagSubmenu addItem:customTagItem];
+
+    tagParent.submenu = tagSubmenu;
+    [contextMenu addItem:tagParent];
+
     [contextMenu addItem:[NSMenuItem separatorItem]];
 
     // 7. POWER (submenu)
@@ -544,6 +587,38 @@ static void SendSystemAppleEvent(OSType eventID) {
     NSString *bundleId = sender.representedObject;
     if (bundleId) {
         [[WindowManager sharedManager] unpinAppWithBundleId:bundleId];
+    }
+}
+
+- (void)togglePinTagAction:(NSMenuItem *)sender {
+    NSString *tagName = sender.representedObject;
+    if (tagName.length == 0) return;
+    if ([TasklinePrefs isTagPinned:tagName]) {
+        [TasklinePrefs unpinTag:tagName];
+    } else {
+        [TasklinePrefs pinTag:tagName];
+    }
+}
+
+- (void)pinCustomTagAction:(id)sender {
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = L(@"Pin Finder Tag");
+    alert.informativeText = L(@"Enter the exact Finder tag name you use on your apps:");
+    [alert addButtonWithTitle:L(@"Pin")];
+    [alert addButtonWithTitle:L(@"Cancel")];
+
+    NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    input.placeholderString = L(@"e.g. Design, Work, Red");
+    alert.accessoryView = input;
+    alert.window.initialFirstResponder = input;
+
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        NSString *tag = [input.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (tag.length > 0) {
+            [TasklinePrefs pinTag:tag];
+        }
     }
 }
 
@@ -722,9 +797,10 @@ static void SendSystemAppleEvent(OSType eventID) {
     NSMutableDictionary<NSString *, NSMutableArray<WindowModel *> *> *groups = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *, WindowModel *> *placeholders = [NSMutableDictionary dictionary];
     for (WindowModel *w in windows) {
-        NSString *key = w.isPinnedPlaceholder ? [@"pin:" stringByAppendingString:w.appBundleId ?: @""]
-                                              : (w.appBundleId ?: [NSString stringWithFormat:@"pid:%d", w.pid]);
-        if (w.isPinnedPlaceholder) {
+        NSString *key = w.isPinnedTag ? [@"tag:" stringByAppendingString:w.pinnedTagName ?: @""]
+                      : (w.isPinnedPlaceholder ? [@"pin:" stringByAppendingString:w.appBundleId ?: @""]
+                                               : (w.appBundleId ?: [NSString stringWithFormat:@"pid:%d", w.pid]));
+        if (w.isPinnedPlaceholder || w.isPinnedTag) {
             placeholders[key] = w;
             [order addObject:key];
             continue;
@@ -843,7 +919,7 @@ static void SendSystemAppleEvent(OSType eventID) {
 - (void)autoHideCheck {
     if (!TasklinePrefs.autoHideTaskbar || _autoHidden) return;
     BOOL busy = NSPointInRect([NSEvent mouseLocation], self.frame) || _isDraggingButton ||
-                _startPanel.isVisible || _trayFlyoutPanel.isVisible || _overflowFlyoutPanel.isVisible || _previewPanel.isVisible;
+                _startPanel.isVisible || _trayFlyoutPanel.isVisible || _overflowFlyoutPanel.isVisible || _previewPanel.isVisible || _tagAppsFlyoutPanel.isVisible;
     if (busy) {
         [self scheduleAutoHideCheck];
     } else {
@@ -857,6 +933,14 @@ static void SendSystemAppleEvent(OSType eventID) {
     if (_previewPanel) {
         [_previewPanel hidePreview];
     }
+    if (button.windowModel.isPinnedTag) {
+        if (!_tagAppsFlyoutPanel) {
+            _tagAppsFlyoutPanel = [[TagAppsFlyoutPanel alloc] init];
+        }
+        [self revealTemporarily];
+        [_tagAppsFlyoutPanel toggleAboveView:button onScreen:[self currentScreen] forTag:button.windowModel.pinnedTagName];
+        return;
+    }
     if (button.windowModel.isPinnedPlaceholder) {
         NSString *bundleId = button.windowModel.appBundleId;
         if (bundleId) {
@@ -868,8 +952,15 @@ static void SendSystemAppleEvent(OSType eventID) {
         }
         return;
     }
-    // A click focuses exactly that window (no hide/show toggle); a group cycles through its windows
-    [[WindowManager sharedManager] focusWindow:[self targetWindowForModel:button.windowModel]];
+    WindowModel *model = button.windowModel;
+    // Clicking an already-focused single window minimizes it (Windows taskbar behavior);
+    // a group with multiple windows cycles through them.
+    WindowModel *target = [self targetWindowForModel:model];
+    if (model.groupedWindows.count <= 1 && target.isFocused && !target.isMinimized) {
+        [[WindowManager sharedManager] minimizeWindow:target];
+        return;
+    }
+    [[WindowManager sharedManager] focusWindow:target];
 }
 
 - (void)taskbarButtonCloseClicked:(TaskbarButton *)button {
@@ -984,7 +1075,7 @@ static void SendSystemAppleEvent(OSType eventID) {
         [_previewDismissTimer invalidate];
         _previewDismissTimer = nil;
     }
-    if (!window || window.isPinnedPlaceholder) {
+    if (!window || window.isPinnedPlaceholder || window.isPinnedTag) {
         if (_previewPanel) [_previewPanel hidePreview];
         return;
     }

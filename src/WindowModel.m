@@ -93,6 +93,10 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef, CGWindowID*);
 
 - (BOOL)isEqualToWindowModel:(WindowModel *)other {
     if (!other) return NO;
+    if (_isPinnedTag != other.isPinnedTag) return NO;
+    if (_isPinnedTag) {
+        return [_pinnedTagName isEqualToString:other.pinnedTagName];
+    }
     if (_isPinnedPlaceholder != other.isPinnedPlaceholder) return NO;
     if (_isPinnedPlaceholder) {
         return [_appBundleId isEqualToString:other.appBundleId];

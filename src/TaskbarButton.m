@@ -2,6 +2,7 @@
 #import "Localization.h"
 #import "WindowManager.h"
 #import "TasklineUI.h"
+#import "TasklinePrefs.h"
 
 @interface TaskbarButton () {
     NSImageView *_iconView;
@@ -82,7 +83,7 @@
     _isHovered = YES;
     [self setNeedsDisplay:YES];
 
-    if (_windowModel && !_windowModel.isPinnedPlaceholder) {
+    if (_windowModel && !_windowModel.isPinnedPlaceholder && !_windowModel.isPinnedTag) {
         if (_previewTimer) {
             [_previewTimer invalidate];
             _previewTimer = nil;
@@ -156,7 +157,9 @@
 
     _iconView.image = model.appIcon;
     _titleLabel.stringValue = model.windowTitle ?: model.appName ?: @"";
-    if (model.isPinnedPlaceholder) {
+    if (model.isPinnedTag) {
+        self.toolTip = [NSString stringWithFormat:L(@"%@ (Tag)"), model.pinnedTagName];
+    } else if (model.isPinnedPlaceholder) {
         self.toolTip = [NSString stringWithFormat:L(@"%@ (Pinned)"), model.appName];
     } else if (model.windowCount > 1) {
         _titleLabel.stringValue = [NSString stringWithFormat:@"%@ (%lu)", model.appName, (unsigned long)model.windowCount];
@@ -173,7 +176,9 @@
         _titleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
     }
 
-    if (model.isPinnedPlaceholder) {
+    if (model.isPinnedTag) {
+        self.alphaValue = 0.95;
+    } else if (model.isPinnedPlaceholder) {
         self.alphaValue = 0.90;
     } else {
         self.alphaValue = model.isMinimized ? 0.6 : 1.0;
@@ -223,8 +228,8 @@
     }
 
     // Accent line marking the active window, along the bottom edge
-    if (_windowModel.isPinnedPlaceholder) {
-        // Pinned apps that aren't running get no active line
+    if (_windowModel.isPinnedPlaceholder || _windowModel.isPinnedTag) {
+        // Pinned apps/tags that aren't running get no active line
     } else if (_windowModel.isFocused) {
         CGFloat indWidth = (_buttonStyle == TaskbarButtonStyleIconOnly || bounds.size.width <= 68.0)
             ? MAX(14.0, bounds.size.width - 20.0)
@@ -238,7 +243,7 @@
     } else {
         [self drawStackMarkIfNeededInBounds:bounds];
     }
-    if (!_windowModel.isPinnedPlaceholder && !_windowModel.isFocused && _isHovered) {
+    if (!_windowModel.isPinnedPlaceholder && !_windowModel.isPinnedTag && !_windowModel.isFocused && _isHovered) {
         CGFloat indWidth = (_buttonStyle == TaskbarButtonStyleIconOnly || bounds.size.width <= 68.0)
             ? MAX(10.0, bounds.size.width - 28.0)
             : MAX(12.0, bounds.size.width - 28.0);
@@ -322,6 +327,27 @@
     const CGFloat kCanvas = 28.0;
     const CGFloat kBadge = 24.0;
     const CGFloat kFont = 13.5;
+
+    if (_windowModel.isPinnedTag) {
+        NSString *tagName = _windowModel.pinnedTagName ?: L(@"Tag");
+        NSString *openTitle = [NSString stringWithFormat:L(@"Open \"%@\""), tagName];
+        NSMenuItem *openItem = [[NSMenuItem alloc] initWithTitle:openTitle action:@selector(menuOpenPinnedTag:) keyEquivalent:@""];
+        openItem.target = self;
+        openItem.image = MakeSymbolBadgeMenuIcon(@"tag.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.25 green:0.58 blue:0.98 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(openItem, kFont, NO);
+        [menu addItem:openItem];
+
+        [menu addItem:[NSMenuItem separatorItem]];
+
+        NSMenuItem *unpinItem = [[NSMenuItem alloc] initWithTitle:L(@"Unpin Tag from Taskbar") action:@selector(menuUnpinTag:) keyEquivalent:@""];
+        unpinItem.target = self;
+        unpinItem.image = MakeSymbolBadgeMenuIcon(@"pin.slash.fill", kCanvas, kBadge, 12.0, [NSColor colorWithCalibratedRed:0.55 green:0.55 blue:0.62 alpha:0.90], [NSColor whiteColor]);
+        StyleMenuItem(unpinItem, kFont, NO);
+        [menu addItem:unpinItem];
+
+        [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+        return;
+    }
 
     if (_windowModel.isPinnedPlaceholder) {
         NSString *appName = _windowModel.appName ?: L(@"app");
@@ -419,6 +445,18 @@
     [menu addItem:quitItem];
 
     [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+}
+
+- (void)menuOpenPinnedTag:(id)sender {
+    if ([self.delegate respondsToSelector:@selector(taskbarButtonClicked:)]) {
+        [self.delegate taskbarButtonClicked:self];
+    }
+}
+
+- (void)menuUnpinTag:(id)sender {
+    if (_windowModel.pinnedTagName) {
+        [TasklinePrefs unpinTag:_windowModel.pinnedTagName];
+    }
 }
 
 - (void)menuOpenPinnedApp:(id)sender {

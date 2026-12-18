@@ -3,6 +3,7 @@
 #import <ServiceManagement/ServiceManagement.h>
 #import "AXEventObserver.h"
 #import "TasklinePrefs.h"
+#import "FinderTagStore.h"
 
 NSString * const WindowManagerDidUpdateWindowsNotification = @"WindowManagerDidUpdateWindowsNotification";
 
@@ -82,8 +83,17 @@ static const float kAXScanTimeout = 0.5f;
                 nil];
             [[NSUserDefaults standardUserDefaults] setObject:_pinnedBundleIds forKey:@"TasklinePinnedBundleIDs"];
         }
+
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onPrefsChanged:)
+                                                     name:TasklinePrefsDidChangeNotification
+                                                   object:nil];
     }
     return self;
+}
+
+- (void)onPrefsChanged:(NSNotification *)note {
+    [self updateWindows];
 }
 
 + (BOOL)isAccessibilityTrusted {
@@ -804,6 +814,27 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
             placeholder.windowId = (CGWindowID)(abs((int)[pinnedBid hash]) | 0x80000000);
             [allVisible addObject:placeholder];
         }
+    }
+
+    // Create a button model for each pinned Finder tag
+    for (NSString *tagName in [TasklinePrefs pinnedTags]) {
+        if (tagName.length == 0) continue;
+        NSString *tagKey = [@"tag:" stringByAppendingString:tagName];
+        NSImage *tagIcon = [FinderTagStore tagIconForTag:tagName size:32.0];
+        WindowModel *tagModel = [[WindowModel alloc] initWithPID:0
+                                                     appBundleId:tagKey
+                                                         appName:tagName
+                                                         appIcon:tagIcon
+                                                     windowTitle:tagName
+                                                       windowRef:NULL
+                                                     isMinimized:NO
+                                                       isFocused:NO
+                                                     screenIndex:-1
+                                                             app:nil];
+        tagModel.isPinnedTag = YES;
+        tagModel.pinnedTagName = tagName;
+        tagModel.windowId = (CGWindowID)(abs((int)[tagKey hash]) | 0x80000000);
+        [allVisible addObject:tagModel];
     }
 
     // Sort allVisible by the saved stable order (so focusing a window doesn't reshuffle buttons)
