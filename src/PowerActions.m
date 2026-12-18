@@ -50,6 +50,23 @@ static void SendPowerEventAfterOptionalForceQuit(OSType eventID) {
     });
 }
 
+static NSScreen *ScreenForCurrentPointer(void) {
+    NSPoint mouse = [NSEvent mouseLocation];
+    for (NSScreen *s in [NSScreen screens]) {
+        if (NSPointInRect(mouse, s.frame)) return s;
+    }
+    return [NSScreen screens].firstObject;
+}
+
+static void CenterWindowOnScreen(NSWindow *win, NSScreen *screen) {
+    if (!win || !screen) return;
+    NSRect sf = screen.visibleFrame;
+    NSRect wf = win.frame;
+    CGFloat x = NSMidX(sf) - NSWidth(wf) / 2.0;
+    CGFloat y = sf.origin.y + NSHeight(sf) * 0.62 - NSHeight(wf) / 2.0;
+    [win setFrameOrigin:NSMakePoint(x, y)];
+}
+
 static BOOL Confirm(NSString *title, NSString *text, NSString *button) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
@@ -60,6 +77,15 @@ static BOOL Confirm(NSString *title, NSString *text, NSString *button) {
     // Return/Enter cancels; the action needs a deliberate click.
     alert.buttons.firstObject.keyEquivalent = @"";
     cancel.keyEquivalent = @"\r";
+    [alert layout];
+
+    NSScreen *targetScreen = ScreenForCurrentPointer();
+    NSWindow *alertWin = alert.window;
+    CenterWindowOnScreen(alertWin, targetScreen);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CenterWindowOnScreen(alertWin, targetScreen);
+    });
+
     [NSApp activateIgnoringOtherApps:YES];
     return [alert runModal] == NSAlertFirstButtonReturn;
 }
