@@ -984,11 +984,32 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     if (win.app && !win.app.isTerminated) {
         [win.app activateWithOptions:0];
     }
+
+    // Optimistically update focus/minimized state so rapid clicks toggle without waiting for AX rescan.
+    for (WindowModel *w in _currentWindows) {
+        BOOL match = (w == win || (w.windowId != 0 && w.windowId == win.windowId));
+        w.isFocused = match;
+        if (match) w.isMinimized = NO;
+    }
+    win.isMinimized = NO;
+    win.isFocused = YES;
+    [[NSNotificationCenter defaultCenter] postNotificationName:WindowManagerDidUpdateWindowsNotification object:self];
 }
 
 - (void)minimizeWindow:(WindowModel *)win {
     if (!win || !win.windowRef) return;
     AXUIElementSetAttributeValue(win.windowRef, kAXMinimizedAttribute, kCFBooleanTrue);
+
+    // Optimistically update state so rapid second clicks immediately un-minimize.
+    for (WindowModel *w in _currentWindows) {
+        if (w == win || (w.windowId != 0 && w.windowId == win.windowId)) {
+            w.isMinimized = YES;
+            w.isFocused = NO;
+        }
+    }
+    win.isMinimized = YES;
+    win.isFocused = NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:WindowManagerDidUpdateWindowsNotification object:self];
 }
 
 - (void)closeWindow:(WindowModel *)win {
