@@ -4,6 +4,7 @@
 #import "PowerActions.h"
 #import "SettingsWindowController.h"
 #import "TasklineUI.h"
+#import "FinderTagStore.h"
 #import "Localization.h"
 
 static const CGFloat kStartWidth = 420.0;
@@ -19,10 +20,12 @@ static const NSUInteger kTileColumns = 4;
 
 @interface StartEntry : NSObject
 @property (nonatomic, copy) NSString *path;       // expanded path
+@property (nonatomic, copy) NSString *tagName;    // Finder tag name if this entry is a tag
 @property (nonatomic, copy) NSString *name;       // display name
 @property (nonatomic, copy) NSString *searchKey;  // folded name + file name, for matching
 @property (nonatomic, readonly) NSImage *icon;
 @property (nonatomic, readonly) BOOL isApp;
+@property (nonatomic, readonly) BOOL isTag;
 @end
 
 @implementation StartEntry {
@@ -42,16 +45,32 @@ static const NSUInteger kTileColumns = 4;
     return e;
 }
 
++ (instancetype)entryWithTagName:(NSString *)tagName {
+    StartEntry *e = [StartEntry new];
+    e.tagName = tagName;
+    e.name = tagName;
+    e.searchKey = [tagName stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil];
+    return e;
+}
+
+- (BOOL)isTag {
+    return _tagName.length > 0;
+}
+
 - (NSImage *)icon {
     if (!_icon) {
-        _icon = [[NSWorkspace sharedWorkspace] iconForFile:_path];
-        _icon.size = NSMakeSize(64, 64);
+        if (self.isTag) {
+            _icon = [FinderTagStore tagIconForTag:_tagName size:64.0];
+        } else {
+            _icon = [[NSWorkspace sharedWorkspace] iconForFile:_path];
+            _icon.size = NSMakeSize(64, 64);
+        }
     }
     return _icon;
 }
 
 - (BOOL)isApp {
-    return [_path.pathExtension isEqualToString:@"app"];
+    return !self.isTag && [_path.pathExtension isEqualToString:@"app"];
 }
 
 - (NSString *)bundleId {
@@ -80,7 +99,9 @@ static const NSUInteger kTileColumns = 4;
     if (self) {
         _entry = entry;
         _isRow = row;
-        self.toolTip = entry.path.stringByAbbreviatingWithTildeInPath;
+        self.toolTip = entry.isTag
+            ? [NSString stringWithFormat:L(@"%@ (Tag)"), entry.tagName]
+            : entry.path.stringByAbbreviatingWithTildeInPath;
         [self setAccessibilityRole:NSAccessibilityButtonRole];
         [self setAccessibilityLabel:entry.name];
     }
@@ -131,7 +152,9 @@ static const NSUInteger kTileColumns = 4;
         NSDictionary *subAttrs = @{NSFontAttributeName: [NSFont systemFontOfSize:10.5],
                                    NSForegroundColorAttributeName: [NSColor colorWithWhite:0.75 alpha:1],
                                    NSParagraphStyleAttributeName: ps};
-        NSString *sub = self.entry.path.stringByDeletingLastPathComponent.stringByAbbreviatingWithTildeInPath;
+        NSString *sub = self.entry.isTag
+            ? L(@"Finder Tag")
+            : self.entry.path.stringByDeletingLastPathComponent.stringByAbbreviatingWithTildeInPath;
         [sub drawInRect:NSMakeRect(50, 24, b.size.width - 62, 14) withAttributes:subAttrs];
     } else {
         CGFloat iconSize = 40;
@@ -176,6 +199,7 @@ static const NSUInteger kTileColumns = 4;
     NSRect _anchorScreenRect;
     NSRunningApplication *_previousApp;
     id _resignObserver;
+    NSString *_activeTag;
 }
 
 - (instancetype)init {
@@ -291,6 +315,7 @@ static const NSUInteger kTileColumns = 4;
     [self setFrame:NSMakeRect(x, y, kStartWidth, kStartHeight) display:NO];
 
     _searchField.stringValue = @"";
+    _activeTag = nil;
     [self reloadIndexIfNeeded];
     [self refreshResults];
 
@@ -357,6 +382,11 @@ static const NSUInteger kTileColumns = 4;
 }
 
 - (void)cancelOperation:(id)sender {
+    if (_activeTag.length > 0) {
+        _activeTag = nil;
+        [self refreshResults];
+        return;
+    }
     [self closeMenu];
 }
 
@@ -433,6 +463,9 @@ static const NSUInteger kTileColumns = 4;
         NSString *expanded = [p stringByExpandingTildeInPath];
         if (![seen containsObject:expanded]) [pool addObject:[StartEntry entryWithPath:expanded]];
     }
+    for (NSString *tagName in [TasklinePrefs pinnedTags]) {
+        [pool addObject:[StartEntry entryWithTagName:tagName]];
+    }
 
     NSMutableArray<NSArray *> *scored = [NSMutableArray array];
     for (StartEntry *e in pool) {
@@ -481,7 +514,58 @@ static const NSUInteger kTileColumns = 4;
     CGFloat listW = kStartWidth;
     CGFloat y = 8;
 
-    if (query.length == 0) {
+    if (query.length == 0 && _activeTag.length > 0) {
+        NSButton *backBtn = [NSButton buttonWithTitle:L(@"Back")
+                                                image:[NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:L(@"Back")]
+                                               target:self action:@selector(closeActiveTag:)];
+        backBtn.bordered = NO;
+        backBtn.imagePosition = NSImageLeading;
+        backBtn.imageHugsTitle = YES;
+        backBtn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        backBtn.contentTintColor = [NSColor colorWithWhite:0.88 alpha:1];
+        backBtn.frame = NSMakeRect(16, y, 74, 24);
+        [_listView addSubview:backBtn];
+
+        NSImageView *tagIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(96, y + 2, 20, 20)];
+        tagIcon.image = [FinderTagStore tagIconForTag:_activeTag size:20.0];
+        [_listView addSubview:tagIcon];
+
+        NSArray<FinderTagAppEntry *> *tagApps = [FinderTagStore appsWithTag:_activeTag];
+        NSString *countStr = (tagApps.count == 1)
+            ? L(@"1 app")
+            : [NSString stringWithFormat:L(@"%lu apps"), (unsigned long)tagApps.count];
+        NSTextField *tagTitle = [NSTextField labelWithString:[NSString stringWithFormat:@"%@ · %@", _activeTag, countStr]];
+        tagTitle.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightSemibold];
+        tagTitle.textColor = [NSColor colorWithWhite:0.95 alpha:1];
+        tagTitle.lineBreakMode = NSLineBreakByTruncatingTail;
+        tagTitle.frame = NSMakeRect(122, y + 3, listW - 140, 18);
+        [_listView addSubview:tagTitle];
+        y += 32;
+
+        NSMutableArray<StartEntry *> *entries = [NSMutableArray array];
+        for (FinderTagAppEntry *a in tagApps) {
+            [entries addObject:[StartEntry entryWithPath:a.path]];
+        }
+        _results = entries;
+
+        if (entries.count == 0) {
+            NSTextField *none = [NSTextField wrappingLabelWithString:L(@"No apps with this tag")];
+            none.font = [NSFont systemFontOfSize:12.5];
+            none.textColor = [NSColor colorWithWhite:0.72 alpha:1];
+            none.alignment = NSTextAlignmentCenter;
+            none.frame = NSMakeRect(20, y + 32, listW - 40, 40);
+            [_listView addSubview:none];
+            y += 90;
+        } else {
+            CGFloat gridX = (listW - kTileColumns * kTileW) / 2.0;
+            for (NSUInteger i = 0; i < entries.count; i++) {
+                NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
+                [self addItemViewWithFrame:f entry:entries[i] row:NO];
+            }
+            NSUInteger rows = (entries.count + kTileColumns - 1) / kTileColumns;
+            y += rows * kTileH + 8;
+        }
+    } else if (query.length == 0) {
         NSTextField *header = [NSTextField labelWithString:L(@"Start")];
         header.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightBold];
         header.textColor = [NSColor colorWithWhite:0.75 alpha:1];
@@ -496,7 +580,6 @@ static const NSUInteger kTileColumns = 4;
                 [entries addObject:[StartEntry entryWithPath:expanded]];
             }
         }
-        _results = entries;
         CGFloat gridX = (listW - kTileColumns * kTileW) / 2.0;
         for (NSUInteger i = 0; i < entries.count; i++) {
             NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
@@ -512,7 +595,52 @@ static const NSUInteger kTileColumns = 4;
         hint.textColor = [NSColor colorWithWhite:0.72 alpha:1];
         hint.frame = NSMakeRect(20, y, listW - 40, 30);
         [_listView addSubview:hint];
-        y += 36;
+        y += 38;
+
+        // Pinned Finder Tags section
+        NSView *sep = [[NSView alloc] initWithFrame:NSMakeRect(20, y, listW - 40, 1)];
+        sep.wantsLayer = YES;
+        sep.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:0.10].CGColor;
+        [_listView addSubview:sep];
+        y += 12;
+
+        NSTextField *tagHeader = [NSTextField labelWithString:L(@"Tags")];
+        tagHeader.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightBold];
+        tagHeader.textColor = [NSColor colorWithWhite:0.75 alpha:1];
+        tagHeader.frame = NSMakeRect(20, y + 2, 160, 16);
+        [_listView addSubview:tagHeader];
+
+        NSButton *pinTagBtn = [NSButton buttonWithTitle:L(@"+ Pin Tag") target:self action:@selector(showPinTagMenu:)];
+        pinTagBtn.bordered = NO;
+        pinTagBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+        pinTagBtn.contentTintColor = [NSColor colorWithCalibratedRed:0.45 green:0.72 blue:1.0 alpha:1.0];
+        pinTagBtn.frame = NSMakeRect(listW - 120, y - 1, 102, 22);
+        pinTagBtn.alignment = NSTextAlignmentRight;
+        [_listView addSubview:pinTagBtn];
+        y += 26;
+
+        NSMutableArray<StartEntry *> *tagEntries = [NSMutableArray array];
+        for (NSString *tagName in [TasklinePrefs pinnedTags]) {
+            if (tagName.length > 0) [tagEntries addObject:[StartEntry entryWithTagName:tagName]];
+        }
+        if (tagEntries.count > 0) {
+            for (NSUInteger i = 0; i < tagEntries.count; i++) {
+                NSRect f = NSMakeRect(gridX + (i % kTileColumns) * kTileW, y + (i / kTileColumns) * kTileH, kTileW, kTileH);
+                [self addItemViewWithFrame:f entry:tagEntries[i] row:NO];
+            }
+            NSUInteger tagRows = (tagEntries.count + kTileColumns - 1) / kTileColumns;
+            y += tagRows * kTileH + 8;
+        } else {
+            NSTextField *tagHint = [NSTextField wrappingLabelWithString:L(@"Click + Pin Tag to pin Finder tags here.")];
+            tagHint.font = [NSFont systemFontOfSize:11];
+            tagHint.textColor = [NSColor colorWithWhite:0.65 alpha:1];
+            tagHint.frame = NSMakeRect(20, y, listW - 40, 22);
+            [_listView addSubview:tagHint];
+            y += 26;
+        }
+
+        [entries addObjectsFromArray:tagEntries];
+        _results = entries;
     } else {
         _results = [self matchesForQuery:query];
         for (NSUInteger i = 0; i < _results.count; i++) {
@@ -560,6 +688,12 @@ static const NSUInteger kTileColumns = 4;
 #pragma mark Actions
 
 - (void)openEntry:(StartEntry *)entry {
+    if (entry.isTag) {
+        _searchField.stringValue = @"";
+        _activeTag = [entry.tagName copy];
+        [self refreshResults];
+        return;
+    }
     _previousApp = nil;
     [self closeMenu];
     NSURL *url = [NSURL fileURLWithPath:entry.path];
@@ -574,6 +708,21 @@ static const NSUInteger kTileColumns = 4;
 
 - (NSMenu *)menuForEntry:(StartEntry *)entry {
     NSMenu *menu = [[NSMenu alloc] init];
+    if (entry.isTag) {
+        [self addItemTo:menu title:[NSString stringWithFormat:L(@"Open \"%@\""), entry.tagName] action:@selector(menuOpen:) entry:entry];
+        [menu addItem:[NSMenuItem separatorItem]];
+        NSArray<NSString *> *tags = [TasklinePrefs pinnedTags];
+        NSInteger pos = [tags indexOfObject:entry.tagName];
+        if (pos != NSNotFound && _searchField.stringValue.length == 0) {
+            NSMenuItem *left = [self addItemTo:menu title:L(@"Move Left") action:@selector(menuMoveTagLeft:) entry:entry];
+            left.enabled = pos > 0;
+            NSMenuItem *right = [self addItemTo:menu title:L(@"Move Right") action:@selector(menuMoveTagRight:) entry:entry];
+            right.enabled = pos < (NSInteger)tags.count - 1;
+        }
+        [self addItemTo:menu title:L(@"Unpin Tag") action:@selector(menuUnpinTag:) entry:entry];
+        menu.autoenablesItems = NO;
+        return menu;
+    }
     [self addItemTo:menu title:L(@"Open") action:@selector(menuOpen:) entry:entry];
     [self addItemTo:menu title:L(@"Show in Finder") action:@selector(menuReveal:) entry:entry];
     [menu addItem:[NSMenuItem separatorItem]];
@@ -647,6 +796,87 @@ static const NSUInteger kTileColumns = 4;
 - (void)menuPin:(NSMenuItem *)sender { [[WindowManager sharedManager] pinAppWithBundleId:[(StartEntry *)sender.representedObject bundleId]]; }
 - (void)menuUnpin:(NSMenuItem *)sender { [[WindowManager sharedManager] unpinAppWithBundleId:[(StartEntry *)sender.representedObject bundleId]]; }
 
+- (void)closeActiveTag:(id)sender {
+    _activeTag = nil;
+    [self refreshResults];
+}
+
+- (void)moveTag:(NSString *)tagName by:(NSInteger)delta {
+    NSMutableArray<NSString *> *tags = [[TasklinePrefs pinnedTags] mutableCopy];
+    NSInteger i = [tags indexOfObject:tagName];
+    NSInteger j = i + delta;
+    if (i == NSNotFound || j < 0 || j >= (NSInteger)tags.count) return;
+    [tags exchangeObjectAtIndex:i withObjectAtIndex:j];
+    TasklinePrefs.pinnedTags = tags;
+}
+
+- (void)menuMoveTagLeft:(NSMenuItem *)sender { [self moveTag:((StartEntry *)sender.representedObject).tagName by:-1]; }
+- (void)menuMoveTagRight:(NSMenuItem *)sender { [self moveTag:((StartEntry *)sender.representedObject).tagName by:1]; }
+- (void)menuUnpinTag:(NSMenuItem *)sender { [TasklinePrefs unpinTag:((StartEntry *)sender.representedObject).tagName]; }
+
+- (void)showPinTagMenu:(NSButton *)sender {
+    NSMenu *menu = [[NSMenu alloc] init];
+    NSMutableSet<NSString *> *allTagsSet = [NSMutableSet setWithArray:[FinderTagStore allDiscoveredTags]];
+    [allTagsSet addObjectsFromArray:[TasklinePrefs pinnedTags]];
+    NSArray<NSString *> *allTags = [[allTagsSet allObjects] sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [a localizedCaseInsensitiveCompare:b];
+    }];
+
+    if (allTags.count > 0) {
+        for (NSString *tagName in allTags) {
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:tagName action:@selector(togglePinTagFromMenu:) keyEquivalent:@""];
+            item.target = self;
+            item.representedObject = tagName;
+            item.state = [TasklinePrefs isTagPinned:tagName] ? NSControlStateValueOn : NSControlStateValueOff;
+            item.image = [FinderTagStore tagIconForTag:tagName size:18.0];
+            [menu addItem:item];
+        }
+    } else {
+        NSMenuItem *emptyItem = [[NSMenuItem alloc] initWithTitle:L(@"No Finder tags found on apps") action:nil keyEquivalent:@""];
+        emptyItem.enabled = NO;
+        [menu addItem:emptyItem];
+    }
+
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *customItem = [[NSMenuItem alloc] initWithTitle:L(@"Pin Custom Tag…") action:@selector(pinCustomTagFromMenu:) keyEquivalent:@""];
+    customItem.target = self;
+    customItem.image = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
+    [menu addItem:customItem];
+
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds) + 2) inView:sender];
+}
+
+- (void)togglePinTagFromMenu:(NSMenuItem *)sender {
+    NSString *tagName = sender.representedObject;
+    if (tagName.length == 0) return;
+    if ([TasklinePrefs isTagPinned:tagName]) {
+        [TasklinePrefs unpinTag:tagName];
+    } else {
+        [TasklinePrefs pinTag:tagName];
+    }
+}
+
+- (void)pinCustomTagFromMenu:(id)sender {
+    [self closeMenu];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = L(@"Pin Finder Tag");
+    alert.informativeText = L(@"Enter the exact Finder tag name you use on your apps:");
+    [alert addButtonWithTitle:L(@"Pin")];
+    [alert addButtonWithTitle:L(@"Cancel")];
+
+    NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    input.placeholderString = L(@"e.g. Design, Work, Red");
+    alert.accessoryView = input;
+    alert.window.initialFirstResponder = input;
+
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        NSString *tag = [input.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (tag.length > 0) [TasklinePrefs pinTag:tag];
+    }
+}
+
 - (void)openSettings:(id)sender {
     _previousApp = nil;
     [self closeMenu];
@@ -678,6 +908,7 @@ static const NSUInteger kTileColumns = 4;
 #pragma mark Search field
 
 - (void)controlTextDidChange:(NSNotification *)note {
+    _activeTag = nil;
     [self refreshResults];
 }
 
@@ -708,6 +939,9 @@ static const NSUInteger kTileColumns = 4;
     if (command == @selector(cancelOperation:)) {
         if (_searchField.stringValue.length > 0) {
             _searchField.stringValue = @"";
+            [self refreshResults];
+        } else if (_activeTag.length > 0) {
+            _activeTag = nil;
             [self refreshResults];
         } else {
             [self closeMenu];

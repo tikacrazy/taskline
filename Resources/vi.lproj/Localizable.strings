@@ -138,3 +138,9 @@
 "Hide App Instead of Minimize" = "Ẩn app thay vì Thu nhỏ khi bấm";
 "Hide app instead of minimizing on click" = "Ẩn app thay vì thu nhỏ cửa sổ khi bấm";
 "Instant hide/unhide with no animation; off minimizes each window" = "Ẩn/hiện tức thì không có hiệu ứng; tắt để thu nhỏ từng cửa sổ";
+"Tags" = "Thẻ Finder (Tags)";
+"+ Pin Tag" = "+ Ghim thẻ";
+"Click + Pin Tag to pin Finder tags here." = "Bấm + Ghim thẻ để ghim các thẻ Finder vào đây.";
+"Back" = "Quay lại";
+"Unpin Tag" = "Bỏ ghim thẻ";
+"Finder Tag" = "Thẻ Finder";

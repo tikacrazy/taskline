@@ -816,27 +816,6 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
         }
     }
 
-    // Create a button model for each pinned Finder tag
-    for (NSString *tagName in [TasklinePrefs pinnedTags]) {
-        if (tagName.length == 0) continue;
-        NSString *tagKey = [@"tag:" stringByAppendingString:tagName];
-        NSImage *tagIcon = [FinderTagStore tagIconForTag:tagName size:32.0];
-        WindowModel *tagModel = [[WindowModel alloc] initWithPID:0
-                                                     appBundleId:tagKey
-                                                         appName:tagName
-                                                         appIcon:tagIcon
-                                                     windowTitle:tagName
-                                                       windowRef:NULL
-                                                     isMinimized:NO
-                                                       isFocused:NO
-                                                     screenIndex:-1
-                                                             app:nil];
-        tagModel.isPinnedTag = YES;
-        tagModel.pinnedTagName = tagName;
-        tagModel.windowId = (CGWindowID)(abs((int)[tagKey hash]) | 0x80000000);
-        [allVisible addObject:tagModel];
-    }
-
     // Sort allVisible by the saved stable order (so focusing a window doesn't reshuffle buttons)
     NSMutableDictionary<NSNumber *, WindowModel *> *visibleById = [NSMutableDictionary dictionary];
     NSMutableDictionary<NSString *, WindowModel *> *visibleByBundleId = [NSMutableDictionary dictionary];
