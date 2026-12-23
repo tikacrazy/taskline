@@ -6,6 +6,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 - **Window switcher**: hold ⌥, press ⇥ to move through your windows, let go to switch. It covers every window of every app, most recently used first, including minimized windows, hidden apps and windows on other Spaces that Taskline has seen.
   - Three styles: thumbnails that size themselves to the number of windows, app icons, or a list of titles. Thumbnails need Screen Recording access, which is optional.
@@ -98,7 +100,8 @@ First public release.
 - The Dock auto-hide settings are applied only on first launch instead of on every launch.
 - Logs moved from `/tmp` to `~/Library/Logs/Taskline.log`.
 
-[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/tikacrazy/taskline/compare/v1.1.4...v1.2.0
 [1.1.1]: https://github.com/tikacrazy/taskline/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/tikacrazy/taskline/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tikacrazy/taskline/releases/tag/v1.0.0
