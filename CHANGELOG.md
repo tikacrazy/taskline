@@ -6,6 +6,27 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **Window switcher**: hold ⌥, press ⇥ to move through your windows, let go to switch. It covers every window of every app, most recently used first, including minimized windows, hidden apps and windows on other Spaces that Taskline has seen.
+  - Three styles: thumbnails that size themselves to the number of windows, app icons, or a list of titles. Thumbnails need Screen Recording access, which is optional.
+  - ⌥\` switches between the windows of the current app.
+  - **S** searches by app name or title, with or without accents.
+  - **W** closes, **M** minimizes, **F** makes full screen, **H** hides and **Q** quits, right in the switcher. The mouse works too: click, middle-click to close, or use the buttons on a window.
+  - Settings: use ⌘⇥ or ⌃⇥ instead, show only the current display, leave out minimized windows and hidden apps, or skip chosen apps.
+  - If AltTab is running, Taskline leaves ⌥⇥ to it.
+- **Show the taskbar** setting: turn it off to use only the window switcher. The Dock comes back.
+- Start menu: pin folders and Finder tags, browse a folder without leaving the menu, and drag items to reorder them.
+- Setting to hide the app instead of minimizing the window when you click its active taskbar button.
+- Setting to force-quit background apps that block Shut Down or Restart.
+
+### Changed
+- Clicking the button of the window you are using minimizes it.
+
+### Fixed
+- Taskbar buttons react at once when you click quickly.
+- The Shut Down and Restart question appears in the middle of the display with the pointer.
+- Spanish, French, German, Japanese and Chinese were missing translations for the Finder tag, folder and shut-down options.
+
 ## [1.1.4] - 2026-12-15
 
 ### Fixed

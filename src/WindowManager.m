@@ -4,6 +4,8 @@
 #import "AXEventObserver.h"
 #import "TasklinePrefs.h"
 #import "FinderTagStore.h"
+#import "WindowRecency.h"
+#import "OffSpaceTracker.h"
 
 NSString * const WindowManagerDidUpdateWindowsNotification = @"WindowManagerDidUpdateWindowsNotification";
 
@@ -30,6 +32,13 @@ static const float kAXScanTimeout = 0.5f;
     dispatch_queue_t _scanQueue;
     BOOL _scanInFlight;
     BOOL _needsRescan;
+    WindowRecency *_recency;
+    CFAbsoluteTime _lastFocusNote;
+    CFAbsoluteTime _lastSpaceChange;
+    NSArray<WindowModel *> *_offSpaceWindows;
+    // Scan queue only:
+    OffSpaceTracker *_offSpaceTracker;
+    NSMutableDictionary<NSNumber *, WindowModel *> *_knownWindows;
 }
 @property (nonatomic, strong, readwrite) NSArray<WindowModel *> *currentWindows;
 @property (nonatomic, strong, readwrite) NSArray<WindowModel *> *hiddenWindows;
@@ -54,6 +63,10 @@ static const float kAXScanTimeout = 0.5f;
         _hiddenWindows = @[];
         _iconCache = [[NSCache alloc] init];
         _orderedWindowIds = [NSMutableArray array];
+        _recency = [WindowRecency new];
+        _offSpaceWindows = @[];
+        _offSpaceTracker = [OffSpaceTracker new];
+        _knownWindows = [NSMutableDictionary dictionary];
         _scanQueue = dispatch_queue_create("io.github.tikacrazy.taskline.windowscan", DISPATCH_QUEUE_SERIAL);
 
         // Load the list of hidden apps from UserDefaults
@@ -290,6 +303,13 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
         if (s) s->_eventCount++;
         [weakSelf scheduleUpdateAfterDelay:(geometryOnly ? 0.30 : 0.06) trailing:geometryOnly];
     };
+    _axObservers.onFocus = ^(pid_t pid, uint32_t windowId) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // Background apps change their focused window too; only the app in front counts.
+            if ([NSWorkspace sharedWorkspace].frontmostApplication.processIdentifier == pid) [weakSelf noteFocusedWindow:windowId];
+        });
+    };
+    [_recency seedWithOrder:[WindowManager onScreenWindowIdsOfPid:0]];
     for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
         if (app.activationPolicy == NSApplicationActivationPolicyRegular) {
             [_axObservers observePid:app.processIdentifier];
@@ -330,7 +350,48 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     _axObservers = nil;
 }
 
+- (void)noteFocusedWindow:(CGWindowID)windowId {
+    [_recency noteWindow:windowId];
+    _lastFocusNote = CFAbsoluteTimeGetCurrent();
+}
+
+/// Ordinary windows on screen, front to back. pid 0 = every app.
++ (NSArray<NSNumber *> *)onScreenWindowIdsOfPid:(pid_t)pid {
+    NSMutableArray<NSNumber *> *ids = [NSMutableArray array];
+    NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    for (NSDictionary *d in list) {
+        if ([d[(id)kCGWindowLayer] intValue] != 0) continue;
+        if (pid != 0 && [d[(id)kCGWindowOwnerPID] intValue] != pid) continue;
+        [ids addObject:d[(id)kCGWindowNumber]];
+    }
+    return ids;
+}
+
+- (NSArray<WindowModel *> *)windowsByRecentUse {
+    NSMutableDictionary<NSNumber *, WindowModel *> *byId = [NSMutableDictionary dictionary];
+    NSMutableArray<NSNumber *> *ids = [NSMutableArray array];
+    for (NSArray<WindowModel *> *list in @[_currentWindows, _hiddenWindows, _offSpaceWindows]) {
+        for (WindowModel *w in list) {
+            if (!w.windowRef || w.windowId == 0 || w.isPinnedPlaceholder || w.isPinnedTag || w.app.isTerminated || byId[@(w.windowId)]) continue;
+            byId[@(w.windowId)] = w;
+            [ids addObject:@(w.windowId)];
+        }
+    }
+    // The front app's front window is the one in use, even if its focus event hasn't arrived yet.
+    pid_t front = [NSWorkspace sharedWorkspace].frontmostApplication.processIdentifier;
+    for (NSNumber *wid in [WindowManager onScreenWindowIdsOfPid:front]) {
+        if (byId[wid]) {
+            [self noteFocusedWindow:wid.unsignedIntValue];
+            break;
+        }
+    }
+    NSMutableArray<WindowModel *> *result = [NSMutableArray array];
+    for (NSNumber *wid in [_recency sortedIds:ids]) [result addObject:byId[wid]];
+    return result;
+}
+
 - (void)onWorkspaceChange:(NSNotification *)note {
+    if ([note.name isEqualToString:NSWorkspaceActiveSpaceDidChangeNotification]) _lastSpaceChange = CFAbsoluteTimeGetCurrent();
     [self updateWindows];
 }
 
@@ -452,7 +513,7 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
                                       pos:(CGPoint)pos
                                      size:(CGSize)size
                              screenFrames:(NSArray<NSValue *> *)screens {
-    if (!win) return;
+    if (!win || !TasklinePrefs.showTaskbar) return;
     if (screenIdx < 0 || screenIdx >= screens.count) return;
 
     NSRect scrFrame = screens[screenIdx].rectValue;
@@ -582,18 +643,26 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     pid_t frontPid = [[NSWorkspace sharedWorkspace] frontmostApplication].processIdentifier;
 
     _scanCount++;
+    CFAbsoluteTime spaceChange = _lastSpaceChange;
     dispatch_async(_scanQueue, ^{
         CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
         NSMutableArray<WindowModel *> *allVisible = [NSMutableArray array];
         NSMutableArray<WindowModel *> *allHidden = [NSMutableArray array];
         [self scanApps:apps frontPid:frontPid hiddenIds:hiddenIds screenFrames:screenFrames
                visible:allVisible hidden:allHidden];
+        NSArray<WindowModel *> *offSpace = [self offSpaceWindowsAfterScan:[allVisible arrayByAddingObjectsFromArray:allHidden] spaceChange:spaceChange];
         double ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0;
 
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_scanMs += ms;
             if (ms > 300.0) {
                 NSLog(@"[WindowManager] Slow window scan: %.0f ms", ms);
+            }
+            self->_offSpaceWindows = offSpace;
+            // A focus event that came in during the scan is newer than what the scan saw.
+            if (self->_lastFocusNote < t0) {
+                for (WindowModel *w in allVisible) if (w.isFocused) [self->_recency noteWindow:w.windowId];
+                for (WindowModel *w in allHidden) if (w.isFocused) [self->_recency noteWindow:w.windowId];
             }
             [self applyScannedVisible:allVisible hidden:allHidden];
             self->_scanInFlight = NO;
@@ -602,6 +671,37 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
             }
         });
     });
+}
+
+// Scan queue. macOS only reports windows on the visible Spaces, so remember the ones that went away with a Space.
+- (NSArray<WindowModel *> *)offSpaceWindowsAfterScan:(NSArray<WindowModel *> *)scanned spaceChange:(CFAbsoluteTime)spaceChange {
+    NSMutableSet<NSNumber *> *present = [NSMutableSet set];
+    for (WindowModel *w in scanned) {
+        [present addObject:@(w.windowId)];
+        _knownWindows[@(w.windowId)] = w;
+    }
+    __block NSSet<NSNumber *> *existing = nil; // looked up only when a window is missing
+    NSSet<NSNumber *> *off = [_offSpaceTracker updateWithPresent:present spaceChange:spaceChange now:CFAbsoluteTimeGetCurrent() existing:^BOOL(NSNumber *wid) {
+        if (!existing) {
+            NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+            existing = [NSSet setWithArray:[all valueForKey:(id)kCGWindowNumber] ?: @[]];
+        }
+        WindowModel *w = self->_knownWindows[wid];
+        return w && !w.app.isTerminated && [existing containsObject:wid];
+    }];
+    NSMutableArray<WindowModel *> *result = [NSMutableArray array];
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    for (NSNumber *wid in _knownWindows.allKeys) {
+        WindowModel *w = _knownWindows[wid];
+        if ([present containsObject:wid]) continue;
+        if ([off containsObject:wid]) {
+            w.isOnOtherSpace = YES;
+            [result addObject:w];
+        } else if (![_offSpaceTracker isUndecided:wid now:now]) {
+            [_knownWindows removeObjectForKey:wid];
+        }
+    }
+    return result;
 }
 
 // Runs on the background queue: only reads its inputs, never touches main-thread state.
@@ -946,6 +1046,8 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
 - (void)focusWindow:(WindowModel *)win {
     [self resetDesktopShown];
     if (!win || !win.windowRef) return;
+    [self noteFocusedWindow:win.windowId];
+    AXUIElementSetMessagingTimeout(win.windowRef, 1.0f); // don't freeze when the app is hung
 
     if (win.app && win.app.isHidden) {
         [win.app unhide];
@@ -992,6 +1094,31 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     win.isMinimized = YES;
     win.isFocused = NO;
     [[NSNotificationCenter defaultCenter] postNotificationName:WindowManagerDidUpdateWindowsNotification object:self];
+}
+
+- (void)unminimizeWindow:(WindowModel *)win {
+    if (!win || !win.windowRef) return;
+    AXUIElementSetAttributeValue(win.windowRef, kAXMinimizedAttribute, kCFBooleanFalse);
+    win.isMinimized = NO;
+}
+
++ (BOOL)isFullScreen:(WindowModel *)win {
+    if (!win.windowRef) return NO;
+    CFTypeRef value = NULL;
+    BOOL full = NO;
+    AXUIElementSetMessagingTimeout(win.windowRef, 0.5f);
+    if (AXUIElementCopyAttributeValue(win.windowRef, CFSTR("AXFullScreen"), &value) == kAXErrorSuccess && value) {
+        full = CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+        CFRelease(value);
+    }
+    return full;
+}
+
+- (void)toggleFullScreen:(WindowModel *)win {
+    if (!win || !win.windowRef) return;
+    if (win.isMinimized) [self unminimizeWindow:win];
+    BOOL full = [WindowManager isFullScreen:win];
+    AXUIElementSetAttributeValue(win.windowRef, CFSTR("AXFullScreen"), full ? kCFBooleanFalse : kCFBooleanTrue);
 }
 
 - (void)closeWindow:(WindowModel *)win {

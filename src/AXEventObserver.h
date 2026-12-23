@@ -7,6 +7,9 @@
 /// Called on the observer thread. geometryOnly is YES for window move/resize events.
 @property (nonatomic, copy) void (^onEvent)(BOOL geometryOnly);
 
+/// Called on the observer thread when an app's focused window changes.
+@property (nonatomic, copy) void (^onFocus)(pid_t pid, uint32_t windowId);
+
 - (void)observePid:(pid_t)pid;
 - (void)stopObservingPid:(pid_t)pid;
 - (void)stopAll;

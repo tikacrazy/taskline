@@ -1,17 +1,19 @@
 #import "AXEventObserver.h"
 #import <ApplicationServices/ApplicationServices.h>
 
+extern AXError _AXUIElementGetWindow(AXUIElementRef, uint32_t *);
+
 @interface AXEventObserver () {
     NSThread *_thread;
     CFRunLoopRef _runLoop;
     dispatch_semaphore_t _ready;
     NSMutableDictionary<NSNumber *, id> *_observers; // pid -> AXObserverRef (thread-confined)
 }
-- (void)handleNotification:(CFStringRef)name;
+- (void)handleNotification:(CFStringRef)name element:(AXUIElementRef)element;
 @end
 
 static void AXEventCallback(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon) {
-    [(__bridge AXEventObserver *)refcon handleNotification:notification];
+    [(__bridge AXEventObserver *)refcon handleNotification:notification element:element];
 }
 
 @implementation AXEventObserver
@@ -119,7 +121,15 @@ static void AXEventCallback(AXObserverRef observer, AXUIElementRef element, CFSt
     }];
 }
 
-- (void)handleNotification:(CFStringRef)name {
+- (void)handleNotification:(CFStringRef)name element:(AXUIElementRef)element {
+    void (^onFocus)(pid_t, uint32_t) = self.onFocus;
+    if (onFocus && CFEqual(name, kAXFocusedWindowChangedNotification)) {
+        pid_t pid = 0;
+        uint32_t wid = 0;
+        if (AXUIElementGetPid(element, &pid) == kAXErrorSuccess && _AXUIElementGetWindow(element, &wid) == kAXErrorSuccess && wid > 0) {
+            onFocus(pid, wid);
+        }
+    }
     BOOL geometry = CFEqual(name, kAXWindowMovedNotification) || CFEqual(name, kAXWindowResizedNotification);
     void (^handler)(BOOL) = self.onEvent;
     if (handler) handler(geometry);

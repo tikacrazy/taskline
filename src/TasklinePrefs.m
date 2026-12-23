@@ -9,6 +9,13 @@ static NSString * const kForceQuitOnShutdownKey = @"TasklineForceQuitOnShutdown"
 static NSString * const kAutoHideKey = @"TasklineAutoHideTaskbar";
 static NSString * const kShortcutsKey = @"TasklineKeyboardShortcuts";
 static NSString * const kRestoreDockKey = @"TasklineRestoreDockOnQuit";
+static NSString * const kShowTaskbarKey = @"TasklineShowTaskbar";
+static NSString * const kSwitcherKey = @"TasklineSwitcherEnabled";
+static NSString * const kSwitcherShortcutKey = @"TasklineSwitcherShortcut";
+static NSString * const kSwitcherStyleKey = @"TasklineSwitcherStyle";
+static NSString * const kSwitcherScreenKey = @"TasklineSwitcherCurrentScreenOnly";
+static NSString * const kSwitcherMinimizedKey = @"TasklineSwitcherShowsMinimizedAndHidden";
+static NSString * const kSwitcherIgnoredKey = @"TasklineSwitcherIgnoredBundleIDs";
 static NSString * const kUpdatesKey = @"TasklineCheckForUpdates";
 static NSString * const kStartItemsKey = @"TasklineStartItems";
 static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
@@ -25,6 +32,9 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
         kShortcutsKey: @YES,
         kRestoreDockKey: @YES,
         kUpdatesKey: @YES,
+        kShowTaskbarKey: @YES,
+        kSwitcherKey: @YES,
+        kSwitcherMinimizedKey: @YES,
     }];
 }
 
@@ -55,6 +65,36 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
 + (void)setRestoreDockOnQuit:(BOOL)v { [self setBool:v forKey:kRestoreDockKey]; }
 + (BOOL)checkForUpdatesAutomatically { return [[NSUserDefaults standardUserDefaults] boolForKey:kUpdatesKey]; }
 + (void)setCheckForUpdatesAutomatically:(BOOL)v { [self setBool:v forKey:kUpdatesKey]; }
+
++ (BOOL)showTaskbar { return [[NSUserDefaults standardUserDefaults] boolForKey:kShowTaskbarKey]; }
++ (void)setShowTaskbar:(BOOL)v { [self setBool:v forKey:kShowTaskbarKey]; }
++ (BOOL)switcherEnabled { return [[NSUserDefaults standardUserDefaults] boolForKey:kSwitcherKey]; }
++ (void)setSwitcherEnabled:(BOOL)v { [self setBool:v forKey:kSwitcherKey]; }
++ (BOOL)switcherCurrentScreenOnly { return [[NSUserDefaults standardUserDefaults] boolForKey:kSwitcherScreenKey]; }
++ (void)setSwitcherCurrentScreenOnly:(BOOL)v { [self setBool:v forKey:kSwitcherScreenKey]; }
++ (BOOL)switcherShowsMinimizedAndHidden { return [[NSUserDefaults standardUserDefaults] boolForKey:kSwitcherMinimizedKey]; }
++ (void)setSwitcherShowsMinimizedAndHidden:(BOOL)v { [self setBool:v forKey:kSwitcherMinimizedKey]; }
+
++ (NSInteger)choiceForKey:(NSString *)key {
+    return MAX(0, MIN(2, [[NSUserDefaults standardUserDefaults] integerForKey:key]));
+}
++ (NSInteger)switcherShortcut { return [self choiceForKey:kSwitcherShortcutKey]; }
++ (void)setSwitcherShortcut:(NSInteger)v {
+    [[NSUserDefaults standardUserDefaults] setInteger:v forKey:kSwitcherShortcutKey];
+    [self postChange];
+}
++ (NSInteger)switcherStyle { return [self choiceForKey:kSwitcherStyleKey]; }
++ (void)setSwitcherStyle:(NSInteger)v {
+    [[NSUserDefaults standardUserDefaults] setInteger:v forKey:kSwitcherStyleKey];
+    [self postChange];
+}
++ (NSArray<NSString *> *)switcherIgnoredBundleIds {
+    return [[NSUserDefaults standardUserDefaults] stringArrayForKey:kSwitcherIgnoredKey] ?: @[];
+}
++ (void)setSwitcherIgnoredBundleIds:(NSArray<NSString *> *)ids {
+    [[NSUserDefaults standardUserDefaults] setObject:ids ?: @[] forKey:kSwitcherIgnoredKey];
+    [self postChange];
+}
 
 + (NSArray<NSString *> *)defaultStartItems {
     NSMutableArray<NSString *> *items = [NSMutableArray arrayWithArray:@[
@@ -150,7 +190,7 @@ static NSString * const kPinnedTagsKey = @"TasklinePinnedTags";
 }
 
 + (CGFloat)reservedBottomHeight {
-    return self.autoHideTaskbar ? 0.0 : 48.0;
+    return (self.autoHideTaskbar || !self.showTaskbar) ? 0.0 : 48.0;
 }
 
 @end

@@ -5,8 +5,11 @@
 #import "Localization.h"
 #import "SettingsKit.h"
 #import "AppLanguage.h"
+#import "SwitcherController.h"
+#import "HotkeyManager.h"
+#import <Carbon/Carbon.h>
 
-@interface SettingsWindowController () <NSWindowDelegate>
+@interface SettingsWindowController () <NSWindowDelegate, NSMenuDelegate>
 @end
 
 @implementation SettingsWindowController {
@@ -21,6 +24,14 @@
     NSSwitch *_dockHover;
     NSSwitch *_restoreDock;
     NSSwitch *_forceQuitOnShutdown;
+    NSSwitch *_showTaskbar;
+    NSSwitch *_switcher;
+    NSPopUpButton *_switcherShortcut;
+    NSPopUpButton *_switcherStyle;
+    NSSwitch *_switcherScreen;
+    NSSwitch *_switcherMinimized;
+    NSPopUpButton *_switcherIgnored;
+    NSButton *_switcherPictures;
 }
 
 + (instancetype)sharedController {
@@ -71,6 +82,24 @@
     _autoHideTaskbar = [self switchFor:@selector(toggleAutoHide:)];
     _hideOnClick = [self switchFor:@selector(toggleHideOnClick:)];
 
+    _showTaskbar = [self switchFor:@selector(toggleShowTaskbar:)];
+
+    _switcher = [self switchFor:@selector(toggleSwitcher:)];
+    _switcherShortcut = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_switcherShortcut addItemsWithTitles:[SwitcherController shortcutNames]];
+    _switcherShortcut.target = self;
+    _switcherShortcut.action = @selector(changeSwitcherShortcut:);
+    _switcherStyle = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_switcherStyle addItemsWithTitles:@[L(@"Thumbnails"), L(@"App Icons"), L(@"Titles")]];
+    _switcherStyle.target = self;
+    _switcherStyle.action = @selector(changeSwitcherStyle:);
+    _switcherScreen = [self switchFor:@selector(toggleSwitcherScreen:)];
+    _switcherMinimized = [self switchFor:@selector(toggleSwitcherMinimized:)];
+    _switcherIgnored = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+    _switcherIgnored.menu.delegate = self;
+    [_switcherIgnored addItemWithTitle:L(@"Choose…")];
+    _switcherPictures = [NSButton buttonWithTitle:L(@"Turn On…") target:self action:@selector(allowPictures:)];
+
     _shortcuts = [self switchFor:@selector(toggleShortcuts:)];
 
     _dockAutohide = [self switchFor:@selector(toggleDockAutohide:)];
@@ -96,12 +125,34 @@
 
         [SettingsKit sectionTitle:L(@"Taskbar") symbol:@"menubar.dock.rectangle" color:[NSColor systemBlueColor]],
         [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Show the taskbar")
+                             subtitle:L(@"Turn off to use only the window switcher; the Dock comes back")
+                              control:_showTaskbar],
             [SettingsKit rowWithTitle:L(@"Button Style") subtitle:nil control:_buttonStyle],
             [SettingsKit rowWithTitle:L(@"Group windows of the same app into one button") subtitle:nil control:_groupWindows],
             [SettingsKit rowWithTitle:L(@"Automatically hide the taskbar") subtitle:nil control:_autoHideTaskbar],
             [SettingsKit rowWithTitle:L(@"Hide app instead of minimizing on click")
                              subtitle:L(@"Instant hide/unhide with no animation; off minimizes each window")
                               control:_hideOnClick],
+        ]],
+
+        [SettingsKit sectionTitle:L(@"Window Switcher") symbol:@"rectangle.on.rectangle" color:[NSColor systemGreenColor]],
+        [SettingsKit cardWithRows:@[
+            [SettingsKit rowWithTitle:L(@"Switch windows with the keyboard")
+                             subtitle:L(@"Hold ⌥, press ⇥ to move, let go to switch. If AltTab is running, Taskline leaves ⌥⇥ to it.")
+                              control:_switcher],
+            [SettingsKit rowWithTitle:L(@"Shortcut") subtitle:nil control:_switcherShortcut],
+            [SettingsKit rowWithTitle:L(@"Style") subtitle:nil control:_switcherStyle],
+            [SettingsKit rowWithTitle:L(@"Window thumbnails")
+                             subtitle:L(@"Needs Screen Recording access; without it the switcher shows app icons. Pictures stay in memory and are never saved.")
+                              control:_switcherPictures],
+            [SettingsKit rowWithTitle:L(@"Only windows on the display with the pointer") subtitle:nil control:_switcherScreen],
+            [SettingsKit rowWithTitle:L(@"Include minimized windows and hidden apps") subtitle:nil control:_switcherMinimized],
+            [SettingsKit rowWithTitle:L(@"Apps to skip") subtitle:nil control:_switcherIgnored],
+            [self shortcutRow:L(@"Windows of the current app") keys:@[@"⌥", [HotkeyManager displayStringForKeyCode:kVK_ANSI_Grave modifiers:0]]],
+            [self shortcutRow:L(@"Search windows") keys:@[@"S"]],
+            [self shortcutRow:L(@"Close, minimize, full screen") keys:@[@"W", @"M", @"F"]],
+            [self shortcutRow:L(@"Hide or quit the app") keys:@[@"H", @"Q"]],
         ]],
 
         [SettingsKit sectionTitle:L(@"Keyboard Shortcuts") symbol:@"keyboard.fill" color:[NSColor systemPurpleColor]],
@@ -139,6 +190,15 @@
     _groupWindows.state = TasklinePrefs.groupWindowsByApp;
     _autoHideTaskbar.state = TasklinePrefs.autoHideTaskbar;
     _hideOnClick.state = TasklinePrefs.hideOnTaskbarClick;
+    _showTaskbar.state = TasklinePrefs.showTaskbar;
+    _switcher.state = TasklinePrefs.switcherEnabled;
+    [_switcherShortcut selectItemAtIndex:TasklinePrefs.switcherShortcut];
+    [_switcherStyle selectItemAtIndex:TasklinePrefs.switcherStyle];
+    _switcherScreen.state = TasklinePrefs.switcherCurrentScreenOnly;
+    _switcherMinimized.state = TasklinePrefs.switcherShowsMinimizedAndHidden;
+    BOOL pictures = CGPreflightScreenCaptureAccess();
+    _switcherPictures.title = pictures ? L(@"On") : L(@"Turn On…");
+    _switcherPictures.enabled = !pictures;
     _shortcuts.state = TasklinePrefs.keyboardShortcutsEnabled;
     _dockAutohide.state = [WindowManager isDockAutohideEnabled];
     _dockHover.state = [WindowManager isDockHoverDisabled];
@@ -171,6 +231,51 @@
 - (void)toggleForceQuitOnShutdown:(NSSwitch *)sender { TasklinePrefs.forceQuitOnShutdown = sender.state == NSControlStateValueOn; }
 - (void)toggleDockAutohide:(NSSwitch *)sender { [WindowManager setDockAutohideEnabled:sender.state == NSControlStateValueOn]; }
 - (void)toggleDockHover:(NSSwitch *)sender { [WindowManager setDockHoverDisabled:sender.state == NSControlStateValueOn]; [self refresh]; }
+
+- (void)toggleShowTaskbar:(NSSwitch *)sender { TasklinePrefs.showTaskbar = sender.state == NSControlStateValueOn; }
+- (void)toggleSwitcher:(NSSwitch *)sender { TasklinePrefs.switcherEnabled = sender.state == NSControlStateValueOn; }
+- (void)toggleSwitcherScreen:(NSSwitch *)sender { TasklinePrefs.switcherCurrentScreenOnly = sender.state == NSControlStateValueOn; }
+- (void)toggleSwitcherMinimized:(NSSwitch *)sender { TasklinePrefs.switcherShowsMinimizedAndHidden = sender.state == NSControlStateValueOn; }
+- (void)changeSwitcherShortcut:(NSPopUpButton *)sender { TasklinePrefs.switcherShortcut = sender.indexOfSelectedItem; }
+- (void)changeSwitcherStyle:(NSPopUpButton *)sender { TasklinePrefs.switcherStyle = sender.indexOfSelectedItem; }
+
+- (void)allowPictures:(id)sender {
+    // Shows the system prompt the first time; after that only System Settings can change it.
+    if (!CGRequestScreenCaptureAccess()) {
+        [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]];
+    }
+    [self refresh];
+}
+
+/// The apps that can be skipped: running ones and those already skipped.
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    while (menu.numberOfItems > 1) [menu removeItemAtIndex:1]; // the first item is the button's title
+    NSArray<NSString *> *ignored = TasklinePrefs.switcherIgnoredBundleIds;
+    NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary dictionary];
+    for (NSRunningApplication *app in [NSWorkspace sharedWorkspace].runningApplications) {
+        if (app.activationPolicy == NSApplicationActivationPolicyRegular && app.bundleIdentifier) {
+            names[app.bundleIdentifier] = app.localizedName ?: app.bundleIdentifier;
+        }
+    }
+    for (NSString *bid in ignored) {
+        if (names[bid]) continue;
+        NSURL *url = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:bid];
+        names[bid] = url ? [[NSFileManager defaultManager] displayNameAtPath:url.path] : bid;
+    }
+    for (NSString *bid in [names keysSortedByValueUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+        NSMenuItem *item = [menu addItemWithTitle:names[bid] action:@selector(toggleIgnoredApp:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = bid;
+        item.state = [ignored containsObject:bid] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+
+- (void)toggleIgnoredApp:(NSMenuItem *)item {
+    NSMutableArray<NSString *> *ids = [TasklinePrefs.switcherIgnoredBundleIds mutableCopy];
+    if ([ids containsObject:item.representedObject]) [ids removeObject:item.representedObject];
+    else [ids addObject:item.representedObject];
+    TasklinePrefs.switcherIgnoredBundleIds = ids;
+}
 
 - (void)changeButtonStyle:(NSPopUpButton *)sender {
     TaskbarButtonStyle style = sender.indexOfSelectedItem == 0 ? TaskbarButtonStyleIconOnly : TaskbarButtonStyleShortTitle;

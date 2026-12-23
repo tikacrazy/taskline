@@ -33,6 +33,10 @@ extern NSString * const WindowManagerDidUpdateWindowsNotification;
 + (void)setLaunchAtStartupEnabled:(BOOL)enabled;
 + (void)migrateLaunchAtStartup;
 
+/// Every real window, most recently used first. Includes minimized windows, hidden apps, apps kept in
+/// the tray and windows on other Spaces that were seen before.
+- (NSArray<WindowModel *> *)windowsByRecentUse;
+
 - (void)startMonitoring;
 - (void)stopMonitoring;
 - (void)updateWindows;
@@ -45,6 +49,10 @@ extern NSString * const WindowManagerDidUpdateWindowsNotification;
 - (void)focusWindow:(WindowModel *)win;
 - (void)minimizeWindow:(WindowModel *)win;
 - (void)closeWindow:(WindowModel *)win;
+- (void)unminimizeWindow:(WindowModel *)win;
+- (void)toggleFullScreen:(WindowModel *)win;
+/// Reads over Accessibility: don't call it on the main thread.
++ (BOOL)isFullScreen:(WindowModel *)win;
 - (void)showDesktop;
 - (void)toggleShowDesktop;
 - (void)resetDesktopShown;

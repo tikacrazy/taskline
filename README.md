@@ -29,6 +29,7 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views. It reac
 
 - **One button per window**: each window of Chrome, VS Code, Finder and others gets its own button with the app icon and window title.
 - **One-click switching**: click a button to bring that exact window to the front, even if it was minimized.
+- **Window switcher**: hold `⌥` and press `⇥` to flip through all your windows with thumbnails, search and one-key actions. See [below](#window-switcher).
 - **Live previews**: hover over a button to see a thumbnail of the window, with a button to close it.
 - **Pin apps**: pin your favorite apps to the taskbar and drag buttons to reorder them. The order is remembered.
 - **Start menu with search**: type to find any app, or pick from a grid of favorites you can customize (right-click to add, remove or reorder). Power menu with Lock, Sleep, Restart and Shut Down, which ask before acting.
@@ -51,6 +52,7 @@ It is written in plain Objective-C and Cocoa: no Electron, no web views. It reac
 - macOS 12 Monterey or later (launch at login works best on macOS 13 Ventura or later)
 - Apple Silicon or Intel Mac
 - **Accessibility** permission, used to list, focus, minimize and close windows
+- **Screen Recording** permission *(optional)*, only for window thumbnails; without it the switcher shows app icons
 - To build from source: Xcode Command Line Tools (`xcode-select --install`)
 
 ## 🚀 Installation
@@ -108,8 +110,29 @@ Other commands:
 | ⌃⌥S | Open or close the Start menu |
 | ⌃⌥D | Show the desktop |
 | ⌃⌥T | Show or hide the taskbar |
+| ⌥⇥ | Window switcher (or ⌘⇥ / ⌃⇥, see Settings) |
+| ⌥\` | Switch between windows of the current app |
 
 In the Start menu, use the arrow keys and Return to open an item, and Escape to clear the search or close the menu. Shortcuts can be turned off in Settings.
+
+### Window switcher
+
+<p align="center"><img src="docs/switcher.png" width="732" alt="Taskline window switcher with window thumbnails, one of them selected" /></p>
+
+Hold **⌥** and press **⇥**. Windows are listed with the most recently used first, so a quick ⌥⇥ jumps back to the previous window. Let go of ⌥ to switch.
+
+| While it is open | |
+|---|---|
+| `⇥` / `⇧⇥`, arrow keys, or the mouse | Move |
+| `S` or `/` | Search by app name or title (accents don't matter), then `↩` to switch |
+| `W` / `M` / `F` | Close, minimize or restore, full screen |
+| `H` / `Q` | Hide or quit the app; a second `Q` offers to force-quit |
+| Middle click | Close a window |
+| `Esc` or click outside | Cancel |
+
+In **Settings → Window Switcher** you can choose thumbnails, app icons or titles, pick another shortcut, limit it to the current display and skip apps. Only want the switcher? Turn off **Show the taskbar** and the Dock comes back.
+
+Every feature is free. One limit: macOS doesn't tell apps about windows on other Spaces, so those appear once Taskline has seen them, that is after you have visited that Space since Taskline started.
 
 ### About the Dock
 
@@ -128,7 +151,7 @@ When you quit Taskline, the Dock goes back to how it was before Taskline changed
 
 ## 🔒 Privacy
 
-Taskline runs entirely on your Mac and collects no data. Its only network request is the update check: once a day it asks `api.github.com` for the latest Taskline release, without sending anything about you or your Mac. You can turn it off in Settings. The Accessibility permission is used only to read and control your windows; Finder automation is used only when you choose **Empty Trash**. Logs are written to `~/Library/Logs/Taskline.log`.
+Taskline runs entirely on your Mac and collects no data. Its only network request is the update check: once a day it asks `api.github.com` for the latest Taskline release, without sending anything about you or your Mac. You can turn it off in Settings. The Accessibility permission is used only to read and control your windows, and to catch ⌘⇥ if you choose that shortcut (no other key is looked at or stored). Screen Recording is used only for window thumbnails, which stay in memory and are never saved or sent; Finder automation is used only when you choose **Empty Trash**. Logs are written to `~/Library/Logs/Taskline.log`.
 
 ## 🛠 Project structure
 
@@ -137,6 +160,7 @@ src/                  Objective-C sources
   AppDelegate.m       App lifecycle, menu bar menu, keyboard shortcuts
   WindowManager.m     Window scanning (Accessibility), pinning, Dock and login settings
   AXEventObserver.m   Listens for window events so the taskbar updates without polling
+  SwitcherController.m, SwitcherPanel.m, SwitcherModel.m  The window switcher
   TaskbarPanel.m      One taskbar: layout, buttons, context menu, auto-hide
   TaskbarButton.m     A single window (or app group) button
   TaskbarControls.m   Start, tray, overflow, Trash and Show Desktop buttons
@@ -145,6 +169,7 @@ src/                  Objective-C sources
   TasklinePrefs.m     Settings storage
   UpdateChecker.m     Daily check for a new GitHub release
 Resources/            App icon and localizations
+tests/                Tests for the switcher's logic (make test)
 scripts/              Icon generation and release scripts
 build.sh, Makefile    Build without Xcode
 ```

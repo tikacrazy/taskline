@@ -7,6 +7,7 @@
 #import "HotkeyManager.h"
 #import "UpdateChecker.h"
 #import "SettingsWindowController.h"
+#import "SwitcherController.h"
 #import <Carbon/Carbon.h>
 
 // Remember the Dock as it was before Taskline changed it, and whether Taskline put it back on quit.
@@ -22,6 +23,7 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
     BOOL _isTaskbarVisible;
     UpdateChecker *_updateChecker;
     BOOL _isPoweringOff;
+    BOOL _taskbarSetting; // TasklinePrefs.showTaskbar as last applied
 }
 @end
 
@@ -46,8 +48,9 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
     // pointer hits the bottom edge, so it doesn't sit on top of the taskbar.
     // After that, respect whatever the user chooses in the menu.
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [self reapplyDockAfterRestoreIfNeeded];
-    if (![defaults boolForKey:@"TasklineDidApplyInitialDockSettings"]) {
+    _taskbarSetting = TasklinePrefs.showTaskbar;
+    if (_taskbarSetting) [self reapplyDockAfterRestoreIfNeeded];
+    if (_taskbarSetting && ![defaults boolForKey:@"TasklineDidApplyInitialDockSettings"]) {
         [defaults setBool:[WindowManager isDockAutohideEnabled] forKey:kOriginalDockAutohideKey];
         if (![WindowManager isDockAutohideEnabled]) {
             [WindowManager setDockAutohideEnabled:YES];
@@ -81,6 +84,13 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
     [self registerHotkeys];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(prefsChanged:)
                                                  name:TasklinePrefsDidChangeNotification object:nil];
+    // AltTab uses the same shortcut: step aside while it runs.
+    for (NSNotificationName name in @[NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification]) {
+        [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            NSRunningApplication *app = n.userInfo[NSWorkspaceApplicationKey];
+            if ([app.bundleIdentifier isEqualToString:@"com.lwouis.alt-tab-macos"]) [self registerHotkeys];
+        }];
+    }
     // Don't touch the Dock while the Mac is logging out, restarting or shutting down.
     [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(willPowerOff:)
                                                                name:NSWorkspaceWillPowerOffNotification object:nil];
@@ -108,7 +118,12 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
     // Skip when the Mac is shutting down or Taskline restarts itself (for a new language).
-    if (_isPoweringOff || AppLanguage.isRelaunching || !TasklinePrefs.restoreDockOnQuit) return;
+    if (_isPoweringOff || AppLanguage.isRelaunching || !TasklinePrefs.restoreDockOnQuit || !TasklinePrefs.showTaskbar) return;
+    [self restoreDock];
+}
+
+/// Puts the Dock back the way it was before Taskline changed it.
+- (void)restoreDock {
     BOOL autohide = [WindowManager isDockAutohideEnabled];
     BOOL blocked = [WindowManager isDockHoverDisabled];
     if (!blocked) return; // nothing of Taskline's to undo
@@ -117,7 +132,7 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
     [d setBool:YES forKey:kDockRestoredOnQuitKey];
     [d synchronize];
     [WindowManager setDockAutohide:[d boolForKey:kOriginalDockAutohideKey] hoverBlocked:NO];
-    NSLog(@"[Taskline] Restored the Dock on quit.");
+    NSLog(@"[Taskline] Restored the Dock.");
 }
 
 - (void)reapplyDockAfterRestoreIfNeeded {
@@ -134,6 +149,13 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
 #pragma mark - Keyboard shortcuts
 
 - (void)prefsChanged:(NSNotification *)note {
+    if (_taskbarSetting != TasklinePrefs.showTaskbar) {
+        _taskbarSetting = TasklinePrefs.showTaskbar;
+        _isTaskbarVisible = YES;
+        if (_taskbarSetting) [self reapplyDockAfterRestoreIfNeeded];
+        else [self restoreDock];
+        [self setupTaskbars];
+    }
     [self registerHotkeys];
 }
 
@@ -149,6 +171,7 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
 - (void)registerHotkeys {
     HotkeyManager *hk = [HotkeyManager shared];
     [hk unregisterAll];
+    [[SwitcherController shared] registerShortcuts];
     if (!TasklinePrefs.keyboardShortcutsEnabled) return;
 
     NSEventModifierFlags mods = NSEventModifierFlagControl | NSEventModifierFlagOption;
@@ -184,6 +207,7 @@ static NSString * const kDockStateBeforeRestoreKey = @"TasklineDockStateBeforeRe
         [p close];
     }
     [_taskbarPanels removeAllObjects];
+    if (!TasklinePrefs.showTaskbar) return;
 
     NSArray<NSScreen *> *screens = [NSScreen screens];
     NSLog(@"[AppDelegate] Found %lu connected display(s).", (unsigned long)screens.count);
@@ -381,6 +405,10 @@ static inline void StyleAppMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isB
 }
 
 - (void)toggleTaskbars:(id)sender {
+    if (!TasklinePrefs.showTaskbar) {
+        TasklinePrefs.showTaskbar = YES;
+        return;
+    }
     _isTaskbarVisible = !_isTaskbarVisible;
     for (TaskbarPanel *p in _taskbarPanels) {
         if (_isTaskbarVisible) {
@@ -416,6 +444,7 @@ static inline void StyleAppMenuItem(NSMenuItem *item, CGFloat fontSize, BOOL isB
             NSLog(@"[Taskline] Accessibility permission granted.");
             [[WindowManager sharedManager] startMonitoring];
             [[WindowManager sharedManager] updateWindows];
+            [self registerHotkeys]; // ⌘⇥ needs the permission
             for (TaskbarPanel *p in self->_taskbarPanels) {
                 [p rebuildButtons];
             }

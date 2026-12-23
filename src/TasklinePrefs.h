@@ -14,6 +14,20 @@ extern NSString * const TasklinePrefsDidChangeNotification;
 @property (class, nonatomic) BOOL forceQuitOnShutdown;
 /// Slide the taskbar off screen until the pointer reaches the bottom edge.
 @property (class, nonatomic) BOOL autoHideTaskbar;
+/// Show the taskbar at all. Off for people who only want the window switcher.
+@property (class, nonatomic) BOOL showTaskbar;
+
+/// Window switcher.
+@property (class, nonatomic) BOOL switcherEnabled;
+/// 0 = ⌥⇥, 1 = ⌘⇥, 2 = ⌃⇥.
+@property (class, nonatomic) NSInteger switcherShortcut;
+/// A SwitcherStyle.
+@property (class, nonatomic) NSInteger switcherStyle;
+@property (class, nonatomic) BOOL switcherCurrentScreenOnly;
+@property (class, nonatomic) BOOL switcherShowsMinimizedAndHidden;
+/// Apps the switcher skips.
+@property (class, nonatomic, copy) NSArray<NSString *> *switcherIgnoredBundleIds;
+
 /// ⌃⌥1–9, ⌃⌥D, ⌃⌥S, ⌃⌥T.
 @property (class, nonatomic) BOOL keyboardShortcutsEnabled;
 /// Put the Dock back the way it was when Taskline quits (and hide it again on the next launch).

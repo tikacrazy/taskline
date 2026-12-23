@@ -15,6 +15,8 @@
 @property (nonatomic, copy) NSString *badgeValue;
 @property (nonatomic, assign) NSInteger screenIndex;
 @property (nonatomic, strong) NSRunningApplication *app;
+/// The window is on a Space that isn't visible right now.
+@property (nonatomic, assign) BOOL isOnOtherSpace;
 @property (nonatomic, assign) BOOL isPinnedPlaceholder;
 @property (nonatomic, assign) BOOL isPinnedTag;
 @property (nonatomic, copy) NSString *pinnedTagName;

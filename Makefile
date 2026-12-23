@@ -6,12 +6,18 @@ DIST_DIR     = dist
 DIST_ZIP     = $(DIST_DIR)/$(APP_NAME)-$(VERSION).zip
 INSTALL_PATH = /Applications/$(APP_NAME).app
 
-.PHONY: all build run stop install uninstall dist clean status version help
+.PHONY: all build run test stop install uninstall dist clean status version help
 
 all: build
 
 build:
 	@./build.sh
+
+test:
+	@mkdir -p $(BUILD_DIR)
+	@clang -fobjc-arc -O1 -Wall -mmacosx-version-min=12.0 -framework Cocoa -framework ApplicationServices \
+		tests/switcher_test.m src/WindowRecency.m src/OffSpaceTracker.m src/SwitcherModel.m src/WindowModel.m -o $(BUILD_DIR)/switcher_test
+	@$(BUILD_DIR)/switcher_test
 
 run: build stop
 	@open "$(APP_BUNDLE)"
