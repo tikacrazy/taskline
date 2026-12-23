@@ -51,6 +51,7 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     BOOL _shown;
     BOOL _sticky; // searching: stays open after the modifier is released
     BOOL _sameApp;
+    NSUInteger _upCount; // polls in a row that found the modifier up
     pid_t _appPid;
     NSInteger _screenIndex;
     SwitcherModel *_model;
@@ -197,19 +198,21 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     if (frontIsFirst) [_model moveBy:backwards ? -1 : 1];
     else if (backwards) [_model moveBy:-1];
 
+    _upCount = 0;
     _openedAt = CFAbsoluteTimeGetCurrent();
     __weak typeof(self) weakSelf = self;
     _poll = [NSTimer timerWithTimeInterval:kPollInterval repeats:YES block:^(NSTimer *t) { [weakSelf tick]; }];
     [[NSRunLoop mainRunLoop] addTimer:_poll forMode:NSRunLoopCommonModes];
-    [self tick]; // the modifier may already be up again
 }
 
 - (void)tick {
     if (!_active) return;
     if (!_sticky && ![self modifierDown]) {
-        [self commit];
+        // ⇥ can arrive a moment before macOS reports the modifier as down, so one reading isn't enough.
+        if (++_upCount >= 2) [self commit];
         return;
     }
+    _upCount = 0;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (!_shown && now - _openedAt >= kShowDelay) [self show];
     if (!_sticky && now >= _nextRepeat) {

@@ -7,6 +7,7 @@ static const double kSlack = 2.0;
     NSSet<NSNumber *> *_present;
     NSMutableDictionary<NSNumber *, NSNumber *> *_missingSince;
     NSMutableSet<NSNumber *> *_offSpace;
+    NSMutableSet<NSNumber *> *_closing;
 }
 
 - (instancetype)init {
@@ -15,6 +16,7 @@ static const double kSlack = 2.0;
         _present = [NSSet set];
         _missingSince = [NSMutableDictionary dictionary];
         _offSpace = [NSMutableSet set];
+        _closing = [NSMutableSet set];
     }
     return self;
 }
@@ -24,7 +26,9 @@ static const double kSlack = 2.0;
                                      now:(double)now
                                 existing:(BOOL (^)(NSNumber *))existing {
     for (NSNumber *wid in _present) {
-        if (![present containsObject:wid]) _missingSince[wid] = @(now);
+        if ([present containsObject:wid]) continue;
+        if ([_closing containsObject:wid]) [_closing removeObject:wid];
+        else _missingSince[wid] = @(now);
     }
     for (NSNumber *wid in _missingSince.allKeys) {
         double since = _missingSince[wid].doubleValue;
@@ -42,6 +46,12 @@ static const double kSlack = 2.0;
     }
     _present = [present copy];
     return [_offSpace copy];
+}
+
+- (void)windowIsClosing:(NSNumber *)windowId {
+    if ([_present containsObject:windowId]) [_closing addObject:windowId];
+    [_missingSince removeObjectForKey:windowId];
+    [_offSpace removeObject:windowId];
 }
 
 - (BOOL)isUndecided:(NSNumber *)windowId now:(double)now {

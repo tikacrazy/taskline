@@ -687,7 +687,12 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
             existing = [NSSet setWithArray:[all valueForKey:(id)kCGWindowNumber] ?: @[]];
         }
         WindowModel *w = self->_knownWindows[wid];
-        return w && !w.app.isTerminated && [existing containsObject:wid];
+        if (!w || w.app.isTerminated || ![existing containsObject:wid]) return NO;
+        CFTypeRef role = NULL;
+        AXUIElementSetMessagingTimeout(w.windowRef, 0.2f);
+        AXError err = AXUIElementCopyAttributeValue(w.windowRef, kAXRoleAttribute, &role);
+        if (role) CFRelease(role);
+        return err != kAXErrorInvalidUIElement;
     }];
     NSMutableArray<WindowModel *> *result = [NSMutableArray array];
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
@@ -1126,6 +1131,8 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
     AXUIElementRef closeBtn = NULL;
     AXError err = AXUIElementCopyAttributeValue(win.windowRef, kAXCloseButtonAttribute, (CFTypeRef *)&closeBtn);
     if (err == kAXErrorSuccess && closeBtn) {
+        NSNumber *wid = @(win.windowId);
+        dispatch_async(_scanQueue, ^{ [self->_offSpaceTracker windowIsClosing:wid]; });
         AXUIElementPerformAction(closeBtn, kAXPressAction);
         CFRelease(closeBtn);
     }

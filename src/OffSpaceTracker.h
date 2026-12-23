@@ -13,6 +13,9 @@
                                      now:(double)now
                                 existing:(BOOL (^)(NSNumber *windowId))existing;
 
+/// Taskline is closing this window: when it disappears, it is gone, even right after a Space change.
+- (void)windowIsClosing:(NSNumber *)windowId;
+
 /// The window just disappeared and could still turn out to be on another Space.
 - (BOOL)isUndecided:(NSNumber *)windowId now:(double)now;
 

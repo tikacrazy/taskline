@@ -52,6 +52,13 @@ int main(void) {
         CHECK([t updateWithPresent:S(@[]) spaceChange:201 now:299 existing:exists].count == 0);
         CHECK([[t updateWithPresent:S(@[]) spaceChange:299.5 now:299.6 existing:exists] isEqual:S(@[@1])]);
 
+        // Closed right after a Space change
+        t = [OffSpaceTracker new];
+        [t updateWithPresent:S(@[@1, @2]) spaceChange:400 now:400 existing:exists];
+        [t windowIsClosing:@1];
+        CHECK([[t updateWithPresent:S(@[]) spaceChange:400 now:401 existing:exists] isEqual:S(@[@2])]);
+        CHECK(![t isUndecided:@1 now:401]);
+
         // Selection
         SwitcherModel *m = [SwitcherModel new];
         CHECK(m.selected == nil && m.selectedIndex == -1);
