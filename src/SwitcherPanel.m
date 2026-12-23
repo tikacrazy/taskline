@@ -5,6 +5,14 @@ static const CGFloat kPadding = 16;
 static const CGFloat kSearchHeight = 40;
 static const CGFloat kButtonSize = 18;
 
+/// The appearance settings, read once each time the switcher opens.
+typedef struct {
+    SwitcherMetrics metrics;
+    BOOL contrast, status, badges, buttons, spaces;
+    NSLineBreakMode truncation;
+    NSInteger alignment; // 0 automatic, 1 left, 2 center
+} SwitcherLook;
+
 @interface SwitcherView : NSView
 @property (nonatomic, weak) SwitcherPanel *panel;
 @property (nonatomic, assign) SwitcherLayout layoutInfo;
@@ -13,6 +21,7 @@ static const CGFloat kButtonSize = 18;
 
 @interface SwitcherPanel () <NSSearchFieldDelegate>
 - (void)pointerSelectIndex:(NSInteger)index;
+@property (nonatomic, readonly) SwitcherLook look;
 @end
 
 #pragma mark - Tiles
@@ -90,12 +99,16 @@ static const CGFloat kButtonSize = 18;
     return NSMakeRect(NSMinX(t) + 8 + button * (kButtonSize + 4), NSMinY(t) + 8, kButtonSize, kButtonSize);
 }
 
+- (BOOL)showsButtonsOn:(NSInteger)i {
+    return _hovered == i && self.panel.look.buttons && !self.panel.model.visible[i].isWindowless && !self.panel.model.visible[i].isUnvisited;
+}
+
 - (void)clickAt:(NSEvent *)event {
     NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger i = [self indexAtPoint:p];
     if (i < 0) return;
     [self.panel pointerSelectIndex:i];
-    if (_hovered == i) {
+    if ([self showsButtonsOn:i]) {
         for (NSInteger b = 0; b < 3; b++) {
             if (NSPointInRect(p, [self rectForButton:b inTile:SwitcherTileRect(_layoutInfo, i)])) {
                 [self.panel.switcherDelegate switcherPanel:self.panel performAction:(SwitcherAction)b];
@@ -137,23 +150,50 @@ static const CGFloat kButtonSize = 18;
 }
 
 - (NSString *)statusSymbolFor:(WindowModel *)w {
+    if (!self.panel.look.status) return nil;
     if (w.isMinimized) return @"minus.circle.fill";
     if (w.app.isHidden) return @"eye.slash.fill";
-    if ([self.panel.fullScreenIds containsObject:@(w.windowId)]) return @"arrow.up.left.and.arrow.down.right.circle.fill";
+    if (w.isFullScreen) return @"arrow.up.left.and.arrow.down.right.circle.fill";
     if (w.isOnOtherSpace) return @"rectangle.on.rectangle";
+    if (w.tabElement) return @"square.stack.fill";
     return nil;
 }
 
 - (void)drawText:(NSString *)text inRect:(NSRect)r size:(CGFloat)size color:(NSColor *)color align:(NSTextAlignment)align {
     NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
-    p.lineBreakMode = NSLineBreakByTruncatingTail;
-    p.alignment = align;
+    NSInteger chosen = self.panel.look.alignment;
+    p.lineBreakMode = self.panel.look.truncation;
+    p.alignment = chosen == 0 ? align : chosen == 1 ? NSTextAlignmentLeft : NSTextAlignmentCenter;
     NSDictionary *attrs = @{ NSFontAttributeName: [NSFont systemFontOfSize:size], NSForegroundColorAttributeName: color, NSParagraphStyleAttributeName: p };
     CGFloat h = ceil([text sizeWithAttributes:attrs].height);
     [text drawInRect:NSMakeRect(r.origin.x, round(NSMidY(r) - h / 2), r.size.width, h) withAttributes:attrs];
 }
 
+/// A red capsule like the one in the Dock, centered on a point.
+- (void)drawBadge:(NSString *)text at:(NSPoint)center {
+    if (text.length > 4) text = [[text substringToIndex:3] stringByAppendingString:@"…"];
+    NSDictionary *attrs = @{ NSFontAttributeName: [NSFont boldSystemFontOfSize:11], NSForegroundColorAttributeName: NSColor.whiteColor };
+    NSSize s = [text sizeWithAttributes:attrs];
+    CGFloat w = MAX(18, ceil(s.width) + 10);
+    NSRect r = NSMakeRect(round(center.x - w / 2), round(center.y - 9), w, 18);
+    [NSColor.systemRedColor setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:9 yRadius:9] fill];
+    [text drawAtPoint:NSMakePoint(NSMidX(r) - s.width / 2, NSMidY(r) - s.height / 2) withAttributes:attrs];
+}
+
+/// The number of a window's Space in a small rounded square.
+- (void)drawSpace:(NSInteger)number inRect:(NSRect)r {
+    [[NSColor colorWithWhite:0 alpha:0.6] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:6 yRadius:6] fill];
+    NSString *text = [NSString stringWithFormat:@"%ld", (long)number];
+    NSDictionary *attrs = @{ NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightBold], NSForegroundColorAttributeName: NSColor.whiteColor };
+    NSSize s = [text sizeWithAttributes:attrs];
+    [text drawAtPoint:NSMakePoint(NSMidX(r) - s.width / 2, NSMidY(r) - s.height / 2) withAttributes:attrs];
+}
+
 - (void)drawRect:(NSRect)dirty {
+    SwitcherLook look = self.panel.look;
+    CGFloat fontSize = look.metrics.fontSize;
     NSArray<WindowModel *> *windows = self.panel.model.visible;
     if (windows.count == 0) {
         [self drawText:L(@"No windows found") inRect:self.bounds size:14 color:NSColor.secondaryLabelColor align:NSTextAlignmentCenter];
@@ -167,26 +207,42 @@ static const CGFloat kButtonSize = 18;
         if (selected) {
             [NSColor.controlAccentColor setFill];
             [[NSBezierPath bezierPathWithRoundedRect:t xRadius:10 yRadius:10] fill];
+            if (look.contrast) {
+                NSBezierPath *edge = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(t, 1.5, 1.5) xRadius:9 yRadius:9];
+                edge.lineWidth = 3;
+                [NSColor.labelColor setStroke];
+                [edge stroke];
+            }
         }
         NSColor *text = selected ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor;
         NSString *status = [self statusSymbolFor:w];
-        CGFloat dim = (w.isMinimized || w.app.isHidden) ? 0.6 : 1.0;
+        NSString *badge = look.badges ? w.badgeValue : nil;
+        CGFloat dim = (w.isMinimized || w.app.isHidden || w.isWindowless) && !look.contrast ? 0.6 : 1.0;
         NSDictionary *hints = @{ NSImageHintInterpolation: @(NSImageInterpolationHigh) };
 
         if (self.panel.style == SwitcherStyleTitles) {
             [w.appIcon drawInRect:NSMakeRect(t.origin.x + 8, NSMidY(t) - 11, 22, 22) fromRect:NSZeroRect
                         operation:NSCompositingOperationSourceOver fraction:dim respectFlipped:YES hints:hints];
-            CGFloat right = NSMaxX(t) - (_hovered == i ? 3 * (kButtonSize + 4) + 12 : (status ? 34 : 10));
+            CGFloat right = NSMaxX(t) - ([self showsButtonsOn:i] ? 3 * (kButtonSize + 4) + 12 : (status ? 34 : 10));
+            if (badge.length && ![self showsButtonsOn:i]) {
+                [self drawBadge:badge at:NSMakePoint(right - 16, NSMidY(t))];
+                right -= 40;
+            }
+            if (look.spaces && w.spaceNumber > 0 && ![self showsButtonsOn:i]) {
+                [self drawSpace:w.spaceNumber inRect:NSMakeRect(right - 24, NSMidY(t) - 10, 20, 20)];
+                right -= 30;
+            }
             CGFloat x = t.origin.x + 38;
-            CGFloat nameWidth = 130;
-            [self drawText:w.appName ?: @"" inRect:NSMakeRect(x, t.origin.y, nameWidth, t.size.height) size:13
-                     color:[text colorWithAlphaComponent:0.7] align:NSTextAlignmentLeft];
+            CGFloat nameWidth = round(130 * look.metrics.scale);
+            [self drawText:w.appName ?: @"" inRect:NSMakeRect(x, t.origin.y, nameWidth, t.size.height) size:fontSize + 1
+                     color:look.contrast ? text : [text colorWithAlphaComponent:0.7] align:NSTextAlignmentLeft];
             [self drawText:w.windowTitle ?: @"" inRect:NSMakeRect(x + nameWidth + 8, t.origin.y, MAX(20, right - x - nameWidth - 8), t.size.height)
-                      size:13 color:text align:NSTextAlignmentLeft];
-            if (status && _hovered != i) [self drawSymbol:status inRect:NSMakeRect(NSMaxX(t) - 28, NSMidY(t) - 9, 18, 18) color:text];
+                      size:fontSize + 1 color:text align:NSTextAlignmentLeft];
+            if (status && ![self showsButtonsOn:i]) [self drawSymbol:status inRect:NSMakeRect(NSMaxX(t) - 28, NSMidY(t) - 9, 18, 18) color:text];
         } else {
             CGSize picture = [self.panel thumbnailSize];
             NSRect area = NSMakeRect(t.origin.x + 8, t.origin.y + 8, picture.width, picture.height);
+            NSPoint corner = NSMakePoint(NSMaxX(area) - 14, NSMaxY(area) - 12); // for the badge
             NSImage *thumb = self.panel.style == SwitcherStyleThumbnails ? self.panel.thumbnails[@(w.windowId)] : nil;
             if (thumb && thumb.size.width > 0 && thumb.size.height > 0) {
                 CGFloat k = MIN(area.size.width / thumb.size.width, area.size.height / thumb.size.height);
@@ -197,29 +253,37 @@ static const CGFloat kButtonSize = 18;
                 [thumb drawInRect:r fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:dim respectFlipped:YES hints:hints];
                 [NSGraphicsContext restoreGraphicsState];
             } else {
-                CGFloat side = MIN(MIN(area.size.width, area.size.height), self.panel.style == SwitcherStyleIcons ? 96 : 72);
+                CGFloat side = MIN(MIN(area.size.width, area.size.height), (self.panel.style == SwitcherStyleIcons ? 96 : 72) * MAX(1, look.metrics.scale));
+                corner = NSMakePoint(NSMidX(area) + side / 2 - 10, NSMidY(area) + side / 2 - 12);
                 [w.appIcon drawInRect:NSMakeRect(NSMidX(area) - side / 2, NSMidY(area) - side / 2, side, side) fromRect:NSZeroRect
                             operation:NSCompositingOperationSourceOver fraction:dim respectFlipped:YES hints:hints];
             }
             NSRect label = NSMakeRect(t.origin.x + 8, NSMaxY(area) + 2, t.size.width - 16, NSMaxY(t) - NSMaxY(area) - 4);
-            if (self.panel.style == SwitcherStyleThumbnails) {
+            if (!look.metrics.titles) {
+                if (thumb) [w.appIcon drawInRect:NSMakeRect(NSMidX(area) - 14, NSMaxY(area) - 32, 28, 28) fromRect:NSZeroRect
+                                       operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
+            } else if (self.panel.style == SwitcherStyleThumbnails) {
                 [w.appIcon drawInRect:NSMakeRect(label.origin.x, NSMidY(label) - 8, 16, 16) fromRect:NSZeroRect
                             operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:hints];
                 label.origin.x += 21;
                 label.size.width -= 21;
-                [self drawText:w.windowTitle ?: @"" inRect:label size:12 color:text align:NSTextAlignmentLeft];
+                [self drawText:w.windowTitle ?: @"" inRect:label size:fontSize color:text align:NSTextAlignmentLeft];
             } else {
-                [self drawText:w.windowTitle ?: @"" inRect:label size:11 color:text align:NSTextAlignmentCenter];
+                [self drawText:w.windowTitle ?: @"" inRect:label size:fontSize - 1 color:text align:NSTextAlignmentCenter];
+            }
+            if (badge.length) [self drawBadge:badge at:corner];
+            if (look.spaces && w.spaceNumber > 0) {
+                [self drawSpace:w.spaceNumber inRect:NSMakeRect(NSMaxX(area) - (status ? 49 : 24), NSMinY(area) + 2, 22, 22)];
             }
             if (status) {
-                NSRect badge = NSMakeRect(NSMaxX(area) - 24, NSMinY(area) + 2, 22, 22);
+                NSRect circle = NSMakeRect(NSMaxX(area) - 24, NSMinY(area) + 2, 22, 22);
                 [[NSColor colorWithWhite:0 alpha:0.6] setFill];
-                [[NSBezierPath bezierPathWithOvalInRect:badge] fill];
-                [self drawSymbol:status inRect:NSInsetRect(badge, 3, 3) color:NSColor.whiteColor];
+                [[NSBezierPath bezierPathWithOvalInRect:circle] fill];
+                [self drawSymbol:status inRect:NSInsetRect(circle, 3, 3) color:NSColor.whiteColor];
             }
         }
 
-        if (_hovered == i) {
+        if ([self showsButtonsOn:i]) {
             NSArray *symbols = @[@"xmark", @"minus", @"arrow.up.left.and.arrow.down.right"];
             NSArray *colors = @[NSColor.systemRedColor, NSColor.systemOrangeColor, NSColor.systemGreenColor];
             for (NSInteger b = 0; b < 3; b++) {
@@ -281,6 +345,8 @@ static const CGFloat kButtonSize = 18;
 
 @implementation SwitcherPanel {
     NSVisualEffectView *_background;
+    NSBox *_solid; // covers the blur in high contrast
+    CGFloat _maxWidth, _maxHeight; // parts of the display
     NSScrollView *_scroll;
     SwitcherView *_view;
     NSSearchField *_search;
@@ -303,7 +369,6 @@ static const CGFloat kButtonSize = 18;
                               NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorTransient;
     _model = [SwitcherModel new];
     _thumbnails = [NSMutableDictionary dictionary];
-    _fullScreenIds = [NSMutableSet set];
 
     _background = [[NSVisualEffectView alloc] initWithFrame:self.contentView.bounds];
     _background.material = NSVisualEffectMaterialHUDWindow;
@@ -319,6 +384,15 @@ static const CGFloat kButtonSize = 18;
     mask.resizingMode = NSImageResizingModeStretch;
     _background.maskImage = mask;
     self.contentView = _background;
+    _solid = [[NSBox alloc] initWithFrame:_background.bounds];
+    _solid.boxType = NSBoxCustom;
+    _solid.borderWidth = 2;
+    _solid.cornerRadius = 20;
+    _solid.fillColor = NSColor.windowBackgroundColor;
+    _solid.borderColor = NSColor.labelColor;
+    _solid.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [_background addSubview:_solid];
+    [self readLook];
 
     _view = [[SwitcherView alloc] initWithFrame:NSZeroRect];
     _view.panel = self;
@@ -345,7 +419,27 @@ static const CGFloat kButtonSize = 18;
 
 - (CGSize)thumbnailSize {
     CGSize t = _view.layoutInfo.tile;
-    return CGSizeMake(MAX(1, t.width - 16), MAX(1, t.height - (_style == SwitcherStyleIcons ? 30 : 38)));
+    return CGSizeMake(MAX(1, t.width - 16), MAX(1, t.height - 16 - SwitcherLabelHeight(_style, _look.metrics)));
+}
+
+- (void)readLook {
+    static const CGFloat scales[] = { 0.75, 1, 1.35 };
+    static const NSLineBreakMode cuts[] = { NSLineBreakByTruncatingTail, NSLineBreakByTruncatingMiddle, NSLineBreakByTruncatingHead };
+    _look.metrics.scale = scales[[SwitcherConfig option:SwitcherOptSize]];
+    _look.metrics.fontSize = [SwitcherConfig option:SwitcherOptFontSize];
+    _look.metrics.titles = [SwitcherConfig option:SwitcherOptTitles];
+    _look.contrast = [SwitcherConfig option:SwitcherOptContrast] || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+    _look.status = [SwitcherConfig option:SwitcherOptStatus];
+    _look.badges = [SwitcherConfig option:SwitcherOptBadges];
+    _look.spaces = [SwitcherConfig option:SwitcherOptSpaceNumbers];
+    _look.buttons = [SwitcherConfig option:SwitcherOptButtons];
+    _look.truncation = cuts[[SwitcherConfig option:SwitcherOptTruncation]];
+    _look.alignment = [SwitcherConfig option:SwitcherOptAlignment];
+    _maxWidth = [SwitcherConfig option:SwitcherOptMaxWidth] / 100.0;
+    _maxHeight = [SwitcherConfig option:SwitcherOptMaxHeight] / 100.0;
+    _solid.hidden = !_look.contrast;
+    NSInteger theme = [SwitcherConfig option:SwitcherOptTheme];
+    self.appearance = theme == 0 ? nil : [NSAppearance appearanceNamed:theme == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
 }
 
 - (void)presentOnScreen:(NSScreen *)screen {
@@ -354,8 +448,17 @@ static const CGFloat kButtonSize = 18;
     _search.hidden = YES;
     _search.stringValue = @"";
     [_view resetPointer];
+    [self readLook];
     [self relayout];
+    BOOL fade = [SwitcherConfig option:SwitcherOptFade] && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    self.alphaValue = fade ? 0 : 1;
     [self makeKeyAndOrderFront:nil];
+    if (fade) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+            c.duration = 0.15;
+            self.animator.alphaValue = 1;
+        }];
+    }
     [self makeFirstResponder:_view];
     [_view announceSelection];
 }
@@ -363,8 +466,8 @@ static const CGFloat kButtonSize = 18;
 - (void)relayout {
     NSRect area = _screen ? _screen.visibleFrame : NSScreen.mainScreen.visibleFrame;
     CGFloat extra = _searching ? kSearchHeight : 0;
-    CGSize max = CGSizeMake(area.size.width * 0.85 - 2 * kPadding, area.size.height * 0.8 - 2 * kPadding - extra);
-    SwitcherLayout l = SwitcherLayoutMake(_style, _model.visible.count, max);
+    CGSize max = CGSizeMake(area.size.width * _maxWidth - 2 * kPadding, area.size.height * _maxHeight - 2 * kPadding - extra);
+    SwitcherLayout l = SwitcherLayoutMake(_style, _model.visible.count, max, _look.metrics);
     _view.layoutInfo = l;
     // While searching keep some width, so the field stays usable with a single match.
     CGFloat width = MAX(l.viewport.width, _searching ? 420 : 180);
@@ -386,6 +489,7 @@ static const CGFloat kButtonSize = 18;
     [self scrollToSelection];
     [self redraw];
     if (self.isVisible) [_view announceSelection];
+    [self.switcherDelegate switcherPanelSelectionDidChange:self];
 }
 
 - (void)redraw { _view.needsDisplay = YES; }
@@ -395,6 +499,7 @@ static const CGFloat kButtonSize = 18;
     [_model selectIndex:index];
     [self redraw];
     [_view announceSelection];
+    [self.switcherDelegate switcherPanelSelectionDidChange:self];
 }
 
 - (void)startSearch {
@@ -408,7 +513,6 @@ static const CGFloat kButtonSize = 18;
 - (void)dismiss {
     [self orderOut:nil];
     [_thumbnails removeAllObjects];
-    [_fullScreenIds removeAllObjects];
     _searching = NO;
     [_model setWindows:@[]];
     _model.query = @"";

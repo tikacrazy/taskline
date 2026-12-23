@@ -484,6 +484,13 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
 }
 
 // Work out which display a window is on (Screen 0, Screen 1, ...)
+- (WindowModel *)focusedWindowOfPid:(pid_t)pid {
+    for (NSArray<WindowModel *> *list in @[_currentWindows, _hiddenWindows]) {
+        for (WindowModel *w in list) if (w.pid == pid && w.isFocused) return w;
+    }
+    return nil;
+}
+
 + (NSInteger)screenIndexForPoint:(CGPoint)pt size:(CGSize)sz screenFrames:(NSArray<NSValue *> *)screens {
     if (screens.count <= 1) return 0;
 
@@ -826,6 +833,20 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
                     winTitle = app.localizedName;
                 }
 
+                // A full-screen window reaches the bottom of its display and (almost) the top; only then ask the app.
+                BOOL isFull = NO;
+                if (screenIdx < (NSInteger)screenFrames.count) {
+                    NSRect sf = screenFrames[screenIdx].rectValue;
+                    CGFloat bottom = screenFrames.firstObject.rectValue.size.height - (pos.y + size.height);
+                    if (fabs(bottom - sf.origin.y) < 2 && size.height >= sf.size.height - 45) {
+                        CFTypeRef fullVal = NULL;
+                        if (AXUIElementCopyAttributeValue(win, CFSTR("AXFullScreen"), &fullVal) == kAXErrorSuccess && fullVal) {
+                            isFull = CFGetTypeID(fullVal) == CFBooleanGetTypeID() && CFBooleanGetValue(fullVal);
+                            CFRelease(fullVal);
+                        }
+                    }
+                }
+
                 // 4. Minimized & focused state
                 BOOL isMin = NO;
                 CFTypeRef minVal = NULL;
@@ -857,6 +878,7 @@ static const NSTimeInterval kSafetyRescanInterval = 5.0;
                     badge = [self extractBadgeFromTitle:winTitle];
                 }
                 model.badgeValue = badge;
+                model.isFullScreen = isFull;
 
                 // Hidden apps (like Docker) go to the hidden list; everything else shows on the taskbar
                 if ([hiddenIds containsObject:app.bundleIdentifier]) {

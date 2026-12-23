@@ -6,6 +6,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **Customize the window switcher** (Settings → Window Switcher → Customize…):
+  - Up to 9 shortcuts with any keys. Each has its own filters (apps, Spaces, displays, minimized, hidden, full screen, apps without windows), order, style, and can keep the switcher open after you let go. Settings tells you when keys are already taken.
+  - Press another shortcut while the switcher is open to change to its list.
+  - Appearance: theme, high contrast, size, greatest width and height, text size, how titles are shortened and aligned, badges, marks and buttons.
+  - Behavior: which display it opens on, how long it waits, fade in, a real-size preview of the selected window, standard macOS tabs as separate windows, moving the pointer to the window, and H, J, K, L to move.
+  - Exceptions by app, by the start of an app ID or by words in a window title: leave windows out, or let an app use the shortcuts itself. Virtual machines and remote desktops get them in full screen from the start.
+- Notification badges and, if you turn them on, Space numbers in the switcher.
+- Windows on Spaces you haven't visited since Taskline started, when all of their app's windows are on that one Space.
+
+### Changed
+- The switcher settings from 1.2.0 are kept and now live under Customize….
+
+### Fixed
+- With an input method that sends keys again, such as EVKey, holding ⌘ and pressing ⇥ switched at once instead of showing the switcher.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
@@ -100,7 +118,8 @@ First public release.
 - The Dock auto-hide settings are applied only on first launch instead of on every launch.
 - Logs moved from `/tmp` to `~/Library/Logs/Taskline.log`.
 
-[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/tikacrazy/taskline/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/tikacrazy/taskline/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/tikacrazy/taskline/compare/v1.1.4...v1.2.0
 [1.1.1]: https://github.com/tikacrazy/taskline/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/tikacrazy/taskline/compare/v1.0.0...v1.1.0

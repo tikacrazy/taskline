@@ -104,6 +104,7 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef, CGWindowID*);
     if (_pid != other.pid) return NO;
     if (_isMinimized != other.isMinimized) return NO;
     if (_isFocused != other.isFocused) return NO;
+    if (_isFullScreen != other.isFullScreen) return NO;
     if (_screenIndex != other.screenIndex) return NO;
     if (_badgeValue != other.badgeValue && ![_badgeValue isEqualToString:other.badgeValue]) return NO;
     if (![_windowTitle isEqualToString:other.windowTitle]) return NO;

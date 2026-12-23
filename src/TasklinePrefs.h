@@ -50,4 +50,7 @@ extern NSString * const TasklinePrefsDidChangeNotification;
 /// Height that windows must stay clear of at the bottom of the screen.
 + (CGFloat)reservedBottomHeight;
 
+/// Tells the app that a setting changed.
++ (void)postChange;
+
 @end

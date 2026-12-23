@@ -16,7 +16,7 @@ build:
 test:
 	@mkdir -p $(BUILD_DIR)
 	@clang -fobjc-arc -O1 -Wall -mmacosx-version-min=12.0 -framework Cocoa -framework ApplicationServices \
-		tests/switcher_test.m src/WindowRecency.m src/OffSpaceTracker.m src/SwitcherModel.m src/WindowModel.m -o $(BUILD_DIR)/switcher_test
+		tests/switcher_test.m src/WindowRecency.m src/OffSpaceTracker.m src/SwitcherModel.m src/SwitcherConfig.m src/TasklinePrefs.m src/WindowModel.m -o $(BUILD_DIR)/switcher_test
 	@$(BUILD_DIR)/switcher_test
 
 run: build stop

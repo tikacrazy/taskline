@@ -1,4 +1,5 @@
 #import "WindowModel.h"
+#import "SwitcherConfig.h"
 
 typedef NS_ENUM(NSInteger, SwitcherStyle) {
     SwitcherStyleThumbnails = 0,
@@ -6,13 +7,18 @@ typedef NS_ENUM(NSInteger, SwitcherStyle) {
     SwitcherStyleTitles,
 };
 
-/// Which windows the switcher offers.
+/// Which windows the switcher offers, and in which order.
 @interface SwitcherFilter : NSObject
-@property (nonatomic, assign) pid_t onlyPid;            // 0 = every app
-@property (nonatomic, assign) NSInteger onlyScreen;     // -1 = every display
-@property (nonatomic, assign) BOOL skipMinimizedAndHidden;
-@property (nonatomic, copy) NSSet<NSString *> *ignoredBundleIds;
+@property (nonatomic, copy) SwitcherProfile *profile;
+@property (nonatomic, copy) NSArray<SwitcherRule *> *rules;
+@property (nonatomic, assign) pid_t activePid;
+@property (nonatomic, assign) pid_t pointerPid;     // app under the pointer
+@property (nonatomic, assign) NSInteger screen;     // display showing the switcher
+/// `windows` come most recently used first. That is also the result's order, except that kinds set to
+/// "last" go to the end.
 - (NSArray<WindowModel *> *)apply:(NSArray<WindowModel *> *)windows;
+/// Puts the result of `apply:` into the profile's order.
+- (NSArray<WindowModel *> *)sort:(NSArray<WindowModel *> *)windows;
 @end
 
 /// The list shown in the switcher: search text and selection. No UI.
@@ -45,6 +51,14 @@ typedef struct {
     CGSize viewport; // visible part; shorter than content when it has to scroll
 } SwitcherLayout;
 
+typedef struct {
+    CGFloat scale;    // 1 = medium
+    CGFloat fontSize;
+    BOOL titles;      // a title under each picture or icon
+} SwitcherMetrics;
+
 /// The biggest tiles that show `count` windows within `maxSize`; scrolls when even the smallest don't fit.
-SwitcherLayout SwitcherLayoutMake(SwitcherStyle style, NSInteger count, CGSize maxSize);
+SwitcherLayout SwitcherLayoutMake(SwitcherStyle style, NSInteger count, CGSize maxSize, SwitcherMetrics metrics);
+/// Height left for the title under a picture or icon.
+CGFloat SwitcherLabelHeight(SwitcherStyle style, SwitcherMetrics metrics);
 CGRect SwitcherTileRect(SwitcherLayout layout, NSInteger index);

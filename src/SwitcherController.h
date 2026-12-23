@@ -1,17 +1,18 @@
 #import <Cocoa/Cocoa.h>
 
-/// The window switcher: hold the shortcut's modifier, press Tab to move, let go to switch.
+/// The window switcher: hold a shortcut's modifier, press its key to move, let go to switch.
 @interface SwitcherController : NSObject
 
 + (instancetype)shared;
 
-/// Registers the shortcuts chosen in Settings. HotkeyManager must have been cleared first.
+/// Registers the shortcuts from SwitcherConfig, replacing the ones registered before.
 - (void)registerShortcuts;
 
-/// The shortcut can't be used right now because AltTab is running and uses it too.
-@property (nonatomic, readonly) BOOL blockedByAltTab;
+/// Why a shortcut doesn't work, in the user's language; nil when it's fine.
+- (NSString *)problemWithShortcut:(NSInteger)index;
 
-/// "⌥⇥" style names of the choices, in the order of TasklinePrefs.switcherShortcut.
-+ (NSArray<NSString *> *)shortcutNames;
+/// While Settings records a shortcut the switcher's own shortcuts are off, and ⌘⇥ and ⌘`, which macOS
+/// would take, arrive in the handler. Pass nil when done.
+- (void)recordKeys:(void (^)(NSInteger keyCode))handler;
 
 @end

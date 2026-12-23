@@ -130,9 +130,18 @@ Hold **⌥** and press **⇥**. Windows are listed with the most recently used f
 | Middle click | Close a window |
 | `Esc` or click outside | Cancel |
 
-In **Settings → Window Switcher** you can choose thumbnails, app icons or titles, pick another shortcut, limit it to the current display and skip apps. Only want the switcher? Turn off **Show the taskbar** and the Dock comes back.
+**Settings → Window Switcher → Customize…** has everything else:
 
-Every feature is free. One limit: macOS doesn't tell apps about windows on other Spaces, so those appear once Taskline has seen them, that is after you have visited that Space since Taskline started.
+- **Shortcuts**: up to 9, with any keys. Each one has its own windows (by app, Space, display, minimized, hidden, full screen, apps without windows), order and style, and can stay open after you let go.
+- **Appearance**: light or dark, high contrast, size, text size, titles, badges and buttons.
+- **Behavior**: which display it opens on, the delay, a real-size preview, macOS tabs as separate windows, moving the pointer along, and Vim keys (`H` `J` `K` `L`).
+- **Exceptions**: leave out windows by app or title, or let an app such as a virtual machine or remote desktop use the shortcuts itself.
+
+Only want the switcher? Turn off **Show the taskbar** and the Dock comes back.
+
+Every feature is free. One limit: macOS gives apps little control over windows on Spaces you haven't visited since Taskline started. Such a window is listed when all of its app's windows are on that one Space; otherwise it appears after you have visited the Space.
+
+Space numbers and those windows come from read-only functions Apple doesn't document. If a macOS update changes them, Taskline just leaves that information out.
 
 ### About the Dock
 
@@ -160,7 +169,7 @@ src/                  Objective-C sources
   AppDelegate.m       App lifecycle, menu bar menu, keyboard shortcuts
   WindowManager.m     Window scanning (Accessibility), pinning, Dock and login settings
   AXEventObserver.m   Listens for window events so the taskbar updates without polling
-  SwitcherController.m, SwitcherPanel.m, SwitcherModel.m  The window switcher
+  Switcher*.m         The window switcher: shortcuts, panel, filters, tabs, preview, settings
   TaskbarPanel.m      One taskbar: layout, buttons, context menu, auto-hide
   TaskbarButton.m     A single window (or app group) button
   TaskbarControls.m   Start, tray, overflow, Trash and Show Desktop buttons

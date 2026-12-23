@@ -3,7 +3,8 @@
 
 @implementation HotkeyManager {
     NSMutableDictionary<NSNumber *, void (^)(void)> *_handlers;
-    NSMutableArray<NSValue *> *_refs;
+    NSMutableDictionary<NSNumber *, NSValue *> *_refs;
+    NSMutableDictionary<NSNumber *, NSString *> *_groups;
     UInt32 _nextId;
     EventHandlerRef _eventHandler;
 }
@@ -29,7 +30,8 @@ static OSStatus HotkeyEventHandler(EventHandlerCallRef next, EventRef event, voi
     self = [super init];
     if (self) {
         _handlers = [NSMutableDictionary dictionary];
-        _refs = [NSMutableArray array];
+        _refs = [NSMutableDictionary dictionary];
+        _groups = [NSMutableDictionary dictionary];
         EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
         InstallApplicationEventHandler(&HotkeyEventHandler, 1, &spec, (__bridge void *)self, &_eventHandler);
     }
@@ -46,19 +48,31 @@ static UInt32 CarbonModifiers(NSEventModifierFlags flags) {
 }
 
 - (BOOL)registerKeyCode:(UInt32)keyCode modifiers:(NSEventModifierFlags)modifiers handler:(void (^)(void))handler {
+    return [self registerKeyCode:keyCode modifiers:modifiers group:@"" handler:handler];
+}
+
+- (BOOL)registerKeyCode:(UInt32)keyCode modifiers:(NSEventModifierFlags)modifiers group:(NSString *)group handler:(void (^)(void))handler {
     EventHotKeyID hkID = { .signature = 'TKCZ', .id = ++_nextId };
     EventHotKeyRef ref = NULL;
     OSStatus st = RegisterEventHotKey(keyCode, CarbonModifiers(modifiers), hkID, GetApplicationEventTarget(), 0, &ref);
     if (st != noErr || !ref) return NO;
     _handlers[@(hkID.id)] = [handler copy];
-    [_refs addObject:[NSValue valueWithPointer:ref]];
+    _refs[@(hkID.id)] = [NSValue valueWithPointer:ref];
+    _groups[@(hkID.id)] = group;
     return YES;
 }
 
+- (void)unregisterGroup:(NSString *)group {
+    for (NSNumber *key in [_groups allKeysForObject:group]) {
+        UnregisterEventHotKey((EventHotKeyRef)_refs[key].pointerValue);
+        [_refs removeObjectForKey:key];
+        [_groups removeObjectForKey:key];
+        [_handlers removeObjectForKey:key];
+    }
+}
+
 - (void)unregisterAll {
-    for (NSValue *v in _refs) UnregisterEventHotKey((EventHotKeyRef)v.pointerValue);
-    [_refs removeAllObjects];
-    [_handlers removeAllObjects];
+    for (NSString *group in [NSSet setWithArray:_groups.allValues]) [self unregisterGroup:group];
 }
 
 + (NSString *)displayStringForKeyCode:(UInt32)keyCode modifiers:(NSEventModifierFlags)modifiers {

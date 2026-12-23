@@ -17,6 +17,17 @@
 @property (nonatomic, strong) NSRunningApplication *app;
 /// The window is on a Space that isn't visible right now.
 @property (nonatomic, assign) BOOL isOnOtherSpace;
+@property (nonatomic, assign) BOOL isFullScreen;
+/// Number of its Space, 0 = unknown, and its place among all Spaces (window switcher only).
+@property (nonatomic, assign) NSInteger spaceNumber;
+@property (nonatomic, assign) NSInteger spacePosition;
+/// On a Space not visited since Taskline started: windowRef is still missing (window switcher only).
+@property (nonatomic, assign) BOOL isUnvisited;
+/// Stands for a running app that has no windows (window switcher only).
+@property (nonatomic, assign) BOOL isWindowless;
+/// A background tab of `tabParent` (window switcher only). tabElement is its AXUIElementRef.
+@property (nonatomic, strong) id tabElement;
+@property (nonatomic, strong) WindowModel *tabParent;
 @property (nonatomic, assign) BOOL isPinnedPlaceholder;
 @property (nonatomic, assign) BOOL isPinnedTag;
 @property (nonatomic, copy) NSString *pinnedTagName;

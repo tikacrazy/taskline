@@ -18,6 +18,8 @@ typedef NS_ENUM(NSInteger, SwitcherAction) {
 - (void)switcherPanel:(SwitcherPanel *)panel didSearch:(NSString *)text;
 /// Moves the selection from the search field: -1/+1 sideways, or a whole row.
 - (void)switcherPanel:(SwitcherPanel *)panel moveBy:(NSInteger)delta row:(BOOL)row;
+/// The selection changed or the panel was drawn anew.
+- (void)switcherPanelSelectionDidChange:(SwitcherPanel *)panel;
 - (void)switcherPanelDidCancel:(SwitcherPanel *)panel;
 - (void)switcherPanelDidResignKey:(SwitcherPanel *)panel;
 @end
@@ -30,9 +32,8 @@ typedef NS_ENUM(NSInteger, SwitcherAction) {
 @property (nonatomic, assign) SwitcherStyle style;
 @property (nonatomic, readonly) BOOL searching;
 @property (nonatomic, readonly) NSInteger columns;
-/// Snapshots and full-screen state, by window id. Call `redraw` after changing them.
+/// Snapshots by window id. Call `redraw` after changing them.
 @property (nonatomic, readonly) NSMutableDictionary<NSNumber *, NSImage *> *thumbnails;
-@property (nonatomic, readonly) NSMutableSet<NSNumber *> *fullScreenIds;
 
 - (void)presentOnScreen:(NSScreen *)screen;
 /// Resizes to the model's windows and redraws.

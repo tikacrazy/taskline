@@ -5,23 +5,80 @@
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _onlyScreen = -1;
-        _ignoredBundleIds = [NSSet set];
+        _profile = [SwitcherProfile new];
+        _rules = @[];
     }
     return self;
 }
 
+- (BOOL)isExcepted:(WindowModel *)w {
+    for (SwitcherRule *r in _rules) {
+        if (r.hides && [r matchesBundleId:w.appBundleId title:w.isWindowless ? nil : w.windowTitle]) return YES;
+    }
+    return NO;
+}
+
 - (NSArray<WindowModel *> *)apply:(NSArray<WindowModel *> *)windows {
+    SwitcherProfile *p = _profile;
     NSMutableArray<WindowModel *> *result = [NSMutableArray array];
     for (WindowModel *w in windows) {
         if (w.isPinnedPlaceholder || w.isPinnedTag || w.windowId == 0) continue;
-        if (_onlyPid != 0 && w.pid != _onlyPid) continue;
-        if (_onlyScreen >= 0 && w.screenIndex != _onlyScreen) continue;
-        if (_skipMinimizedAndHidden && (w.isMinimized || w.app.isHidden)) continue;
-        if (w.appBundleId && [_ignoredBundleIds containsObject:w.appBundleId]) continue;
+        if (p.apps == SwitcherAppsActive && w.pid != _activePid) continue;
+        if (p.apps == SwitcherAppsOther && w.pid == _activePid) continue;
+        if (p.apps == SwitcherAppsUnderPointer && w.pid != _pointerPid) continue;
+        if (w.isWindowless) {
+            if (p.windowless == SwitcherShowNever) continue;
+        } else {
+            if (p.spaces == SwitcherSpacesVisible && w.isOnOtherSpace) continue;
+            if (p.spaces == SwitcherSpacesOther && !w.isOnOtherSpace) continue;
+            if (p.screens == 1 && w.screenIndex != _screen) continue;
+            if (p.minimized == SwitcherShowNever && w.isMinimized) continue;
+            if (p.fullScreen == SwitcherShowNever && w.isFullScreen) continue;
+        }
+        if (p.hidden == SwitcherShowNever && w.app.isHidden) continue;
+        if ([self isExcepted:w]) continue;
         [result addObject:w];
     }
-    return result;
+    return [self moveLast:result];
+}
+
+- (BOOL)goesLast:(WindowModel *)w {
+    SwitcherProfile *p = _profile;
+    return (p.minimized == SwitcherShowLast && w.isMinimized) || (p.hidden == SwitcherShowLast && w.app.isHidden) ||
+           (p.fullScreen == SwitcherShowLast && w.isFullScreen) || (p.windowless == SwitcherShowLast && w.isWindowless);
+}
+
+- (NSArray<WindowModel *> *)moveLast:(NSArray<WindowModel *> *)windows {
+    NSMutableArray *first = [NSMutableArray array], *last = [NSMutableArray array];
+    for (WindowModel *w in windows) [([self goesLast:w] ? last : first) addObject:w];
+    return [first arrayByAddingObjectsFromArray:last];
+}
+
+- (NSArray<WindowModel *> *)sort:(NSArray<WindowModel *> *)windows {
+    NSComparator compare = nil;
+    switch (_profile.order) {
+        case SwitcherOrderNewest: // window numbers only go up
+            compare = ^NSComparisonResult(WindowModel *a, WindowModel *b) {
+                if (a.isWindowless != b.isWindowless) return a.isWindowless ? NSOrderedDescending : NSOrderedAscending;
+                return a.windowId > b.windowId ? NSOrderedAscending : a.windowId < b.windowId ? NSOrderedDescending : NSOrderedSame;
+            };
+            break;
+        case SwitcherOrderName:
+            compare = ^NSComparisonResult(WindowModel *a, WindowModel *b) {
+                NSComparisonResult r = [a.appName ?: @"" localizedStandardCompare:b.appName ?: @""];
+                return r != NSOrderedSame ? r : [a.windowTitle ?: @"" localizedStandardCompare:b.windowTitle ?: @""];
+            };
+            break;
+        case SwitcherOrderSpace:
+            compare = ^NSComparisonResult(WindowModel *a, WindowModel *b) {
+                // Where macOS doesn't tell the Space: visible ones first.
+                NSInteger x = a.spacePosition ?: (a.isOnOtherSpace ? NSIntegerMax : 0), y = b.spacePosition ?: (b.isOnOtherSpace ? NSIntegerMax : 0);
+                return x < y ? NSOrderedAscending : x > y ? NSOrderedDescending : NSOrderedSame;
+            };
+            break;
+        default: return windows;
+    }
+    return [self moveLast:[windows sortedArrayWithOptions:NSSortStable usingComparator:compare]];
 }
 
 @end
@@ -128,16 +185,23 @@ static SwitcherLayout Grid(CGSize tile, CGFloat spacing, NSInteger count, CGSize
     return l;
 }
 
-SwitcherLayout SwitcherLayoutMake(SwitcherStyle style, NSInteger count, CGSize maxSize) {
+CGFloat SwitcherLabelHeight(SwitcherStyle style, SwitcherMetrics m) {
+    if (!m.titles) return 0;
+    return m.fontSize + (style == SwitcherStyleIcons ? 2 : 10);
+}
+
+SwitcherLayout SwitcherLayoutMake(SwitcherStyle style, NSInteger count, CGSize maxSize, SwitcherMetrics m) {
     count = MAX(1, count);
     if (style == SwitcherStyleTitles) {
-        return Grid(CGSizeMake(MIN(560, maxSize.width), 34), 2, count, maxSize, 1);
+        return Grid(CGSizeMake(MIN(round(560 * m.scale), maxSize.width), round(MAX(28, 34 * m.scale)) + MAX(0, m.fontSize - 12)), 2, count, maxSize, 1);
     }
     BOOL icons = style == SwitcherStyleIcons;
-    CGFloat biggest = icons ? 128 : 280, smallest = icons ? 84 : 140, step = icons ? 4 : 10;
+    CGFloat step = icons ? 4 : 10;
+    CGFloat biggest = round((icons ? 128 : 280) * m.scale), smallest = MIN(biggest, icons ? 84 : 140);
+    CGFloat label = SwitcherLabelHeight(style, m);
     SwitcherLayout l = { 0 };
     for (CGFloat w = MIN(biggest, maxSize.width); ; w -= step) {
-        CGFloat h = icons ? w + 12 : round(w * 0.62) + 30;
+        CGFloat h = icons ? w - 2 + label : round(w * 0.62) + 8 + label;
         l = Grid(CGSizeMake(w, h), 8, count, maxSize, NSIntegerMax);
         if (l.content.height <= maxSize.height || w - step < smallest) return l;
     }

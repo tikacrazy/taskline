@@ -37,6 +37,9 @@ extern NSString * const WindowManagerDidUpdateWindowsNotification;
 /// the tray and windows on other Spaces that were seen before.
 - (NSArray<WindowModel *> *)windowsByRecentUse;
 
+/// From the last scan; nil when unknown.
+- (WindowModel *)focusedWindowOfPid:(pid_t)pid;
+
 - (void)startMonitoring;
 - (void)stopMonitoring;
 - (void)updateWindows;
