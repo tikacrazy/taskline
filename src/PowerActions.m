@@ -20,33 +20,25 @@ static void SendSystemAppleEvent(OSType eventID) {
 }
 
 static void SendPowerEventAfterOptionalForceQuit(OSType eventID) {
+    // Send the system power event FIRST so loginwindow captures the active app session
+    // ("Reopen windows when logging back in") and lets normal apps save their state cleanly.
+    SendSystemAppleEvent(eventID);
+
     if (!TasklinePrefs.forceQuitOnShutdown) {
-        SendSystemAppleEvent(eventID);
         return;
     }
 
     pid_t myPid = [NSRunningApplication currentApplication].processIdentifier;
-    NSMutableArray<NSRunningApplication *> *targets = [NSMutableArray array];
-    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
-        if (app.activationPolicy == NSApplicationActivationPolicyRegular &&
-            app.processIdentifier != myPid &&
-            ![app.bundleIdentifier isEqualToString:@"com.apple.finder"] &&
-            !app.isTerminated) {
-            [targets addObject:app];
-            [app terminate];
-        }
-    }
-
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        [NSThread sleepForTimeInterval:0.5];
-        for (NSRunningApplication *app in targets) {
-            if (!app.isTerminated) {
+        [NSThread sleepForTimeInterval:2.0];
+        for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+            if (app.activationPolicy == NSApplicationActivationPolicyRegular &&
+                app.processIdentifier != myPid &&
+                ![app.bundleIdentifier isEqualToString:@"com.apple.finder"] &&
+                !app.isTerminated) {
                 [app forceTerminate];
             }
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            SendSystemAppleEvent(eventID);
-        });
     });
 }
 
